@@ -50,12 +50,12 @@ class RAGPipeline(RetrievalStrategy):
         self.documents.extend(docs)
         print(f"Total documents in index: {self.index.ntotal}")
 
-    def retrieve_and_generate(self, query: str, top_k: int = 2):
+    def retrieve_and_generate(self, query: str, top_k: int = 2) -> tuple[str, float, dict[str, int]]:
         if self.index.ntotal == 0:
-            return "Error: The database is empty.", 0.0
+            return "Error: The database is empty.", 0.0, {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
         if self.client is None:
-            return ("Error: Groq client not configured. Set GROQ_API_KEY in the environment and install python-dotenv (pip install python-dotenv).", 0.0)
+            return ("Error: Groq client not configured. Set GROQ_API_KEY in the environment and install python-dotenv (pip install python-dotenv).", 0.0, {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})
 
         query_embedding = self.embedder.encode([query])
         query_embedding = np.array(query_embedding).astype('float32')
@@ -87,14 +87,24 @@ class RAGPipeline(RetrievalStrategy):
         
         ttft = None
         full_response = ""
+        usage_info = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         
         for chunk in response:
             if chunk.choices[0].delta.content:
                 if ttft is None:
                     ttft = time.time() - start_time 
                 full_response += chunk.choices[0].delta.content
-                
-        return full_response, (ttft if ttft else 0.0)
 
-    def generate(self, query: str, **kwargs) -> tuple[str, float]:
+            if hasattr(chunk, "x_groq") and chunk.x_groq is not None:
+                usage = getattr(chunk.x_groq, "usage", None)
+                if usage is not None:
+                    usage_info = {
+                        "prompt_tokens": usage.prompt_tokens,
+                        "completion_tokens": usage.completion_tokens,
+                        "total_tokens": usage.total_tokens,
+                    }
+                
+        return full_response, (ttft if ttft else 0.0), usage_info
+
+    def generate(self, query: str, **kwargs) -> tuple[str, float, dict[str, int]]:
         return self.retrieve_and_generate(query)

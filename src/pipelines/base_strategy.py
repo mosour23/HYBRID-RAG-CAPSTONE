@@ -1,10 +1,9 @@
 from abc import ABC, abstractmethod
-from typing import Tuple
 
 class RetrievalStrategy(ABC):
     @abstractmethod
-    def generate(self, query: str, **kwargs) -> Tuple[str, float]:
+    def generate(self, query: str, **kwargs) -> tuple[str, float, dict[str, int]]:
         """
-        يجب أن تُرجع الدالة الإجابة النصية وزمن TTFT كأرقام عشرية
+        يجب أن تُرجع الدالة الإجابة النصية وزمن TTFT ومعلومات الاستخدام
         """
         pass

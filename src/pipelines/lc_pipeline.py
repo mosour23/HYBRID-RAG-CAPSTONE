@@ -25,10 +25,10 @@ class LongContextPipeline(RetrievalStrategy):
         else:
             self.client = Groq(api_key=api_key)
 
-    def process_full_context(self, query: str, context: str):
+    def process_full_context(self, query: str, context: str) -> tuple[str, float, dict[str, int]]:
         print("\n" + "-"*40)
         if self.client is None:
-            return ("Error: Groq client not configured. Set GROQ_API_KEY in the environment and install python-dotenv (pip install python-dotenv).", 0.0)
+            return ("Error: Groq client not configured. Set GROQ_API_KEY in the environment and install python-dotenv (pip install python-dotenv).", 0.0, {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})
         print(f"🚀 Long-Context Pipeline Activated")
         
         clean_context = self._filter_adversarial_noise(context)
@@ -51,14 +51,24 @@ class LongContextPipeline(RetrievalStrategy):
         
         ttft = None
         full_response = ""
+        usage_info = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         
         for chunk in response:
             if chunk.choices[0].delta.content:
                 if ttft is None:
                     ttft = time.time() - start_time
                 full_response += chunk.choices[0].delta.content
+
+            if hasattr(chunk, "x_groq") and chunk.x_groq is not None:
+                usage = getattr(chunk.x_groq, "usage", None)
+                if usage is not None:
+                    usage_info = {
+                        "prompt_tokens": usage.prompt_tokens,
+                        "completion_tokens": usage.completion_tokens,
+                        "total_tokens": usage.total_tokens,
+                    }
                 
-        return full_response, (ttft if ttft else 0.0)
+        return full_response, (ttft if ttft else 0.0), usage_info
 
     def _filter_adversarial_noise(self, context: str) -> str:
         print("Applying Adversarial Noise Filter...")
@@ -74,5 +84,5 @@ Query: {query}
 Answer:"""
         return prompt
 
-    def generate(self, query: str, context: str = "", **kwargs) -> tuple[str, float]:
+    def generate(self, query: str, context: str = "", **kwargs) -> tuple[str, float, dict[str, int]]:
         return self.process_full_context(query, context)

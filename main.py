@@ -52,9 +52,13 @@ def run_hybrid_rag_system():
         print(f"\n  [Executing {decision} Pipeline...]")
         
         # --- Adjustment here: capture the result and TTFT together, then print both ---
-        result, ttft = pipeline.generate(query, context=long_document)
+        result, ttft, usage_info = pipeline.generate(query, context=long_document)
         print(f"  ✅ Output:\n     {result}")
         print(f"  ⏱️ Time-To-First-Token (TTFT): {ttft:.4f} seconds")
+        print(
+            f"  📊 Token usage: prompt={usage_info['prompt_tokens']} | "
+            f"completion={usage_info['completion_tokens']} | total={usage_info['total_tokens']}"
+        )
         print("-" * 60)
 
 if __name__ == "__main__":

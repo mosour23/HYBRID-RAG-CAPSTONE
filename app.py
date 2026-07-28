@@ -112,6 +112,24 @@ if "metrics" not in st.session_state:
 def load_system():
     analyzer = QueryAnalyzer()
     fuzzy = FuzzyLogicController()
+    rag = PipelineFactory.get_pipeline("OP-RAG")
+
+    try:
+        index = getattr(rag, "index", None)
+        if getattr(index, "ntotal", 0) == 0:
+            dataset_path = "data/real_dataset.json"
+            if not os.path.exists(dataset_path):
+                dataset_path = "data/test_dataset.json"
+
+            if os.path.exists(dataset_path):
+                with open(dataset_path, "r", encoding="utf-8") as fh:
+                    dataset = json.load(fh)
+
+                corpus = dataset.get("corpus", []) if isinstance(dataset, dict) else []
+                if corpus:
+                    rag.ingest_documents(corpus)
+    except Exception:
+        pass
 
     class RouterWrapper:
         def __init__(self, analyzer, fuzzy):
@@ -140,10 +158,14 @@ with st.sidebar:
     # RAG index info + preload
     try:
         rag = PipelineFactory.get_pipeline("OP-RAG")
-        idx_count = getattr(rag.index, 'ntotal', 0)
+        index = getattr(rag, "index", None)
+        idx_count = getattr(index, "ntotal", 0)
     except Exception:
         idx_count = 0
-    st.caption(f"RAG index documents: {idx_count}")
+    if idx_count > 0:
+        st.success(f"✅ Knowledge base loaded: {idx_count} documents")
+    else:
+        st.warning("⚠️ Knowledge base is empty — chat responses will fail")
     if st.button("Preload dataset into RAG"):
         dataset_path = "data/test_dataset.json"
         if os.path.exists(dataset_path):
@@ -228,4 +250,4 @@ if prompt := st.chat_input("Message Hybrid-RAG..."):
                 "meta": meta_text,
             })
 
-        st.experimental_rerun()
+        st.rerun()
