@@ -38,6 +38,9 @@ because the metric and timing changed. Report the new numbers.
    gives Long-Context only if density is at least about 0.29. Words are matched
    exactly, so "compared" is not counted. The fuzzy layer therefore adds little
    beyond a threshold rule, and a reviewer will ask why fuzzy logic is needed.
+   Measured with `python evaluate.py --routing-only` on the current dataset
+   (CI run, Dec 27 2026): routing accuracy 4/7 (57.1%). All three "low" queries
+   go to OP-RAG, but only one of the four "high" queries reaches Long-Context.
 2. **The dataset is small and hand-written.** Nine corpus passages and seven
    queries cannot support statistical claims. `generate_benchmark_dataset.py`
    describes them as "CLADDER & HaluEval subsets", but the items were written
