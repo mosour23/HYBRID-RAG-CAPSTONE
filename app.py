@@ -132,14 +132,17 @@ def load_system():
         print(f"Warning: could not preload the knowledge base: {exc}")
 
     class RouterWrapper:
+        """Routes with the graded fuzzy router (the thesis controller stays in ``fuzzy``)."""
+
         def __init__(self, analyzer, fuzzy):
+            from src.router.graded_router import GradedFuzzyRouter
+
             self.analyzer = analyzer
             self.fuzzy = fuzzy
+            self.graded = GradedFuzzyRouter(analyzer)
 
         def evaluate(self, prompt_text: str):
-            sd = self.analyzer.calculate_semantic_density(prompt_text)
-            mhr = self.analyzer.calculate_multihop_requirement(prompt_text)
-            result = self.fuzzy.decide_route(sd, mhr)
+            result = self.graded.route(prompt_text)
             return result['decision'], result['score']
 
     # The Long-Context pipeline reads the whole corpus as one context string.

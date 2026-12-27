@@ -46,5 +46,7 @@ jobs:
       run: |
         pip install click "spacy>=3.7.2,<3.8" "numpy>=1.24,<2" "scikit-fuzzy>=0.4.2" networkx scipy \
           https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl
-    - name: Compare routers on the benchmark dev split
-      run: python scripts/router_experiments.py
+    - name: Compare routers on the benchmark (design frozen; test split reported)
+      run: |
+        python scripts/router_experiments.py --final --out /tmp/router_v1.json
+        cat /tmp/router_v1.json

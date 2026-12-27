@@ -8,7 +8,8 @@ Routers
 * graded-threshold    one threshold on the graded multi-hop score, tuned on dev
 * graded-fuzzy-default  graded score + Mamdani controller, untuned breakpoints
 * graded-fuzzy        graded score + Mamdani controller, breakpoints tuned on dev
-* logistic-regression same features as the graded score, trained on dev
+* logistic-regression same features as the graded score plus length, trained on dev
+* logreg-no-length    the same without question length
 
 Tuning uses the dev split only. By default only dev results are printed;
 ``--final`` also reports the test split, which should be run once, after
@@ -137,6 +138,8 @@ def main():
     mh_t = best_threshold(d_mh, dev["y"])
     fuzzy_params = tune_fuzzy(d_sd, d_mh, dev["y"])
     logreg = fit_logreg(dev["X"], dev["y"].astype(float))
+    no_len = [i for i, k in enumerate(FEATURES) if k != "n_words"]
+    logreg_nolen = fit_logreg(dev["X"][:, no_len], dev["y"].astype(float))
 
     results = {"tuned": {"length_threshold": len_t, "graded_mhr_threshold": mh_t,
                          "fuzzy_params": fuzzy_params,
@@ -165,6 +168,7 @@ def main():
             report("graded-fuzzy-default", y, (mamdani_scores(sd, mh, DEFAULT_PARAMS) > 50.0).astype(int), hop),
             report("graded-fuzzy", y, graded_pred, hop),
             report("logistic-regression", y, predict_logreg(logreg, d["X"]), hop),
+            report("logreg-no-length", y, predict_logreg(logreg_nolen, d["X"][:, no_len]), hop),
         ]
         timing = {"feature_extraction_ms_mean": 1000 * float(np.mean([f["feature_time"] for f in feats])),
                   "thesis_controller_ms_mean": 1000 * float(np.mean(t_ctrl)),

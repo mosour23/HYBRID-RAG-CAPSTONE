@@ -117,14 +117,21 @@ def _mean_sd(values: list[float]) -> tuple[float, float]:
     return mean, sd
 
 
-def evaluate_routing(test_cases, analyzer, router) -> list[dict]:
-    """Route every query and compare with the expected route from its label."""
+def evaluate_routing(test_cases, analyzer, router, graded=None) -> list[dict]:
+    """Route every query and compare with the expected route from its label.
+
+    ``graded`` (a ``GradedFuzzyRouter``) replaces the thesis analyzer + controller.
+    """
     rows = []
     for test in test_cases:
         start = time.perf_counter()
-        sd = analyzer.calculate_semantic_density(test["query"])
-        mhr = analyzer.calculate_multihop_requirement(test["query"])
-        result = router.decide_route(sd, mhr)
+        if graded is not None:
+            result = graded.route(test["query"])
+            sd, mhr = result["semantic_density"], result["multihop_req"]
+        else:
+            sd = analyzer.calculate_semantic_density(test["query"])
+            mhr = analyzer.calculate_multihop_requirement(test["query"])
+            result = router.decide_route(sd, mhr)
         routing_time = time.perf_counter() - start
         expected = EXPECTED_ROUTE.get(str(test.get("complexity", "")).lower())
         rows.append({
@@ -192,7 +199,7 @@ def _timed_generate(pipeline, query: str, **kwargs):
 
 def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool, out_dir: str,
                    benchmark: str | None = None, split: str = "test", setting: str = "clean",
-                   limit: int | None = None):
+                   limit: int | None = None, router_name: str = "graded"):
     from src.analyzer.query_analyzer import QueryAnalyzer
     from src.router.fuzzy_controller import FuzzyLogicController
 
@@ -210,13 +217,20 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
         corpus = dataset["corpus"]
         test_cases = dataset["test_cases"]
 
-    routing_rows = evaluate_routing(test_cases, QueryAnalyzer(), FuzzyLogicController())
+    analyzer = QueryAnalyzer()
+    graded = None
+    if router_name == "graded":
+        from src.router.graded_router import GradedFuzzyRouter
+        graded = GradedFuzzyRouter(analyzer)
+    print(f"Router: {router_name}")
+    routing_rows = evaluate_routing(test_cases, analyzer, FuzzyLogicController(), graded)
     routing_summary = summarize_routing(routing_rows)
     print_routing_report(routing_rows, routing_summary)
 
     report = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "dataset": dataset_path,
+        "router": router_name,
         "split": split if benchmark else None,
         "setting": setting if benchmark else None,
         "runs": runs,
@@ -333,9 +347,12 @@ def main():
     parser.add_argument("--split", default="test", choices=["dev", "test", "all"])
     parser.add_argument("--setting", default="clean", choices=["clean", "poisoned"])
     parser.add_argument("--limit", type=int, help="only the first N benchmark items (for quick checks)")
+    parser.add_argument("--router", default="graded", choices=["graded", "thesis"],
+                        help="graded fuzzy router (paper) or the original thesis router")
     args = parser.parse_args()
     run_evaluation(args.dataset, max(1, args.runs), args.top_k, args.routing_only, args.out_dir,
-                   benchmark=args.benchmark, split=args.split, setting=args.setting, limit=args.limit)
+                   benchmark=args.benchmark, split=args.split, setting=args.setting, limit=args.limit,
+                   router_name=args.router)
 
 
 if __name__ == "__main__":
