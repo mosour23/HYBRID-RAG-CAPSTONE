@@ -56,3 +56,81 @@ class QueryAnalyzer:
         k = 2.0
         score = min(indicator_count / k, 1.0)
         return round(score, 3)
+    # ------------------------------------------------------------------ #
+    # Graded multi-hop features (paper version)
+    # ------------------------------------------------------------------ #
+    # The thesis score above counts exact indicator words, so it can only be
+    # 0, 0.5 or 1 and misses inflected forms ("compared"). The features below
+    # use lemmas, part-of-speech tags and the dependency parse, and combine
+    # them into a continuous score. The weights are set by hand from what each
+    # cue says about the number of reasoning steps; they are not fitted.
+    COMPARISON_LEMMAS = {
+        "compare", "comparison", "difference", "differ", "versus", "vs", "between",
+        "both", "either", "neither", "same", "similar", "first", "last", "earliest",
+        "latest", "before", "after",
+    }
+    CLAUSE_DEPS = {"relcl", "acl", "advcl", "ccomp", "xcomp", "pcomp"}
+    MULTIHOP_WEIGHTS = {
+        "comparison": 0.6,     # per comparison cue (lemma or comparative/superlative tag)
+        "choice": 1.0,         # "A or B" between two named entities
+        "coordination": 0.3,   # per coordinating conjunction / conjunct
+        "clause": 0.5,         # per embedded clause (relative, adverbial, complement)
+        "prep_depth": 0.35,    # per nested prepositional phrase beyond the first
+        "possessive": 0.3,     # per possessive ("the director's wife")
+        "extra_entity": 0.15,  # per named entity beyond the first
+    }
+
+    def extract_features(self, query: str) -> dict:
+        """Count the syntactic cues of multi-step questions in ``query``."""
+        doc = self.nlp(query)
+        words = [t for t in doc if not t.is_punct and not t.is_space]
+        comparison = sum(1 for t in words
+                         if t.lemma_.lower() in self.COMPARISON_LEMMAS or t.tag_ in {"JJR", "JJS", "RBR", "RBS"})
+        coordination = sum(1 for t in words if t.dep_ in {"cc", "conj"})
+        clauses = sum(1 for t in words if t.dep_ in self.CLAUSE_DEPS)
+        possessive = sum(1 for t in words if t.dep_ == "poss")
+        ents = list(doc.ents)
+        choice = 0
+        for t in words:
+            if t.lower_ == "or":
+                before = any(e.end <= t.i for e in ents)
+                after = any(e.start > t.i for e in ents)
+                choice = max(choice, int(before and after))
+
+        def prep_depth(token, depth=0):
+            here = depth + (1 if token.dep_ == "prep" else 0)
+            return max([here] + [prep_depth(c, here) for c in token.children])
+
+        depth = max((prep_depth(s.root) for s in doc.sents), default=0)
+        return {
+            "n_words": len(words),
+            "n_entities": len(ents),
+            "semantic_density": round(len(ents) / len(words), 3) if words else 0.0,
+            "comparison": comparison,
+            "choice": choice,
+            "coordination": coordination,
+            "clause": clauses,
+            "prep_depth": depth,
+            "possessive": possessive,
+        }
+
+    def graded_multihop(self, features: dict) -> float:
+        """Continuous multi-hop score in [0, 1): 1 - exp(-weighted evidence)."""
+        import math
+
+        w = self.MULTIHOP_WEIGHTS
+        evidence = (
+            w["comparison"] * features["comparison"]
+            + w["choice"] * features["choice"]
+            + w["coordination"] * features["coordination"]
+            + w["clause"] * features["clause"]
+            + w["prep_depth"] * max(0, features["prep_depth"] - 1)
+            + w["possessive"] * features["possessive"]
+            + w["extra_entity"] * max(0, features["n_entities"] - 1)
+        )
+        return round(1.0 - math.exp(-evidence), 4)
+
+    def calculate_graded_multihop(self, query: str) -> float:
+        if not query.strip():
+            return 0.0
+        return self.graded_multihop(self.extract_features(query))
