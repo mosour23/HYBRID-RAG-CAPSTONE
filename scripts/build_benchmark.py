@@ -16,9 +16,12 @@ Usage
     python scripts/build_benchmark.py                 # default: 200 + 200 items
     python scripts/build_benchmark.py --target-tokens 16000 --out data/benchmark/benchmark_v1_16k.jsonl.gz
 
-The script uses the standard library only. Source files are downloaded once
+Source files are downloaded once
 into ``data/raw/`` (git-ignored). Output is deterministic for a given seed and
 set of options, so anyone can rebuild the committed file and compare checksums.
+
+Building needs ``pyarrow`` (to read the HotpotQA Parquet file); nothing else
+outside the standard library.
 
 Licences: SQuAD v1.1 and HotpotQA are distributed under CC BY-SA 4.0; the
 derived benchmark file is shared under the same licence (see
@@ -40,7 +43,10 @@ from collections import Counter
 
 SOURCES = {
     "squad": "https://rajpurkar.github.io/SQuAD-explorer/dataset/dev-v1.1.json",
-    "hotpot": "http://curtis.ml.cmu.edu/datasets/hotpot/hotpot_dev_distractor_v1.json",
+    # The original HotpotQA host (curtis.ml.cmu.edu) no longer resolves, so the
+    # dev/distractor split is read from the HotpotQA organisation's copy on the
+    # Hugging Face Hub (Parquet; needs pyarrow at build time only).
+    "hotpot": "https://huggingface.co/api/datasets/hotpotqa/hotpot_qa/parquet/distractor/validation",
 }
 
 TOKENS_PER_WORD = 1.33  # rough English word-to-token ratio, reported as approximate
@@ -138,14 +144,33 @@ def make_poison_passage(question: str, answer: str, wrong: str, gold_sentences: 
 # --------------------------------------------------------------------------- #
 # Loading the sources
 # --------------------------------------------------------------------------- #
-def download(name: str, raw_dir: str) -> str:
+def _fetch(url: str, path: str):
+    print(f"Downloading {url} ...")
+    with urllib.request.urlopen(url, timeout=300) as resp, open(path, "wb") as fh:
+        fh.write(resp.read())
+
+
+def download(name: str, raw_dir: str) -> list[str]:
+    """Download a source once into ``raw_dir``; returns the local file paths."""
     os.makedirs(raw_dir, exist_ok=True)
-    path = os.path.join(raw_dir, os.path.basename(SOURCES[name]))
-    if not os.path.exists(path):
-        print(f"Downloading {SOURCES[name]} ...")
-        with urllib.request.urlopen(SOURCES[name], timeout=300) as resp, open(path, "wb") as fh:
-            fh.write(resp.read())
-    return path
+    if name == "squad":
+        path = os.path.join(raw_dir, "squad-dev-v1.1.json")
+        if not os.path.exists(path):
+            _fetch(SOURCES[name], path)
+        return [path]
+    # HotpotQA: the Hub's Parquet API lists the file URL(s) for the split.
+    listing = os.path.join(raw_dir, "hotpot-distractor-validation.urls.json")
+    if not os.path.exists(listing):
+        _fetch(SOURCES[name], listing)
+    with open(listing, encoding="utf-8") as fh:
+        urls = sorted(json.load(fh))
+    paths = []
+    for k, url in enumerate(urls):
+        path = os.path.join(raw_dir, f"hotpot-distractor-validation-{k}.parquet")
+        if not os.path.exists(path):
+            _fetch(url, path)
+        paths.append(path)
+    return paths
 
 
 def sha256(path: str) -> str:
@@ -181,9 +206,26 @@ def load_squad(path: str) -> list[dict]:
     return items
 
 
-def load_hotpot(path: str) -> list[dict]:
-    with open(path, encoding="utf-8") as fh:
-        data = json.load(fh)
+def read_hotpot_parquet(paths: list[str]) -> list[dict]:
+    """Convert the Hub's Parquet rows to the original HotpotQA JSON layout."""
+    import pyarrow.parquet as pq
+
+    data = []
+    for path in paths:
+        for row in pq.read_table(path).to_pylist():
+            sf, ctx = row["supporting_facts"], row["context"]
+            data.append({
+                "_id": row["id"], "question": row["question"], "answer": row["answer"],
+                "type": row["type"], "level": row["level"],
+                "supporting_facts": [[t, i] for t, i in zip(sf["title"], sf["sent_id"])],
+                "context": [[t, list(sents)] for t, sents in zip(ctx["title"], ctx["sentences"])],
+            })
+    data.sort(key=lambda ex: ex["_id"])
+    return data
+
+
+def load_hotpot(data: list[dict]) -> list[dict]:
+    """``data`` is a list of examples in the original HotpotQA JSON layout."""
     items = []
     for ex in data:
         answer = ex["answer"].strip()
@@ -331,15 +373,15 @@ def main():
     ap.add_argument("--out", default="data/benchmark/benchmark_v1.jsonl.gz")
     args = ap.parse_args()
 
-    squad_path, hotpot_path = download("squad", args.raw_dir), download("hotpot", args.raw_dir)
-    records = build(load_squad(squad_path), load_hotpot(hotpot_path), args.n_single, args.n_multi,
-                    args.target_tokens, args.dev_fraction, args.seed)
+    squad_paths, hotpot_paths = download("squad", args.raw_dir), download("hotpot", args.raw_dir)
+    records = build(load_squad(squad_paths[0]), load_hotpot(read_hotpot_parquet(hotpot_paths)),
+                    args.n_single, args.n_multi, args.target_tokens, args.dev_fraction, args.seed)
     write_jsonl_gz(records, args.out)
     manifest = {
         "output": args.out, "output_sha256": sha256(args.out),
         "options": {k: v for k, v in vars(args).items() if k not in {"raw_dir", "out"}},
-        "sources": {name: {"url": SOURCES[name], "sha256": sha256(p)}
-                    for name, p in (("squad", squad_path), ("hotpot", hotpot_path))},
+        "sources": {name: {"url": SOURCES[name], "files": {os.path.basename(p): sha256(p) for p in paths}}
+                    for name, paths in (("squad", squad_paths), ("hotpot", hotpot_paths))},
         "stats": stats(records),
     }
     with open(re.sub(r"\.jsonl(\.gz)?$", "", args.out) + ".manifest.json", "w", encoding="utf-8") as fh:
