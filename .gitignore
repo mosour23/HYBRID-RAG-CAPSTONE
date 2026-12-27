@@ -48,3 +48,6 @@ weights/
 
 # Evaluation output
 results/
+
+# Raw source datasets for the benchmark builder
+data/raw/

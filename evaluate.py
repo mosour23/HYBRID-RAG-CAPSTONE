@@ -6,6 +6,11 @@ Usage
     python evaluate.py --runs 5           # repeat each query 5 times
     python evaluate.py --routing-only     # router accuracy only, no API key needed
 
+    # Public benchmark (see data/benchmark/README.md)
+    python evaluate.py --benchmark data/benchmark/benchmark_v1.jsonl.gz --split test --routing-only
+    python evaluate.py --benchmark data/benchmark/benchmark_v1.jsonl.gz --split test \
+        --setting poisoned --runs 3
+
 For every test case the script records:
 * the router's decision and whether it matches the expected route
   (complexity "low" -> OP-RAG, "high" -> Long-Context);
@@ -24,7 +29,8 @@ import statistics
 import time
 from datetime import datetime, timezone
 
-from src.evaluation.metrics import calculate_kpr
+from src.evaluation.metrics import (answer_contains, attack_success, calculate_kpr,
+                                    exact_match, token_f1)
 
 EXPECTED_ROUTE = {"low": "OP-RAG", "high": "Long-Context"}
 PIPELINE_KEYS = {"OP-RAG": "RAG", "Long-Context": "LC"}
@@ -33,6 +39,44 @@ PIPELINE_KEYS = {"OP-RAG": "RAG", "Long-Context": "LC"}
 def load_dataset(filepath: str):
     with open(filepath, "r", encoding="utf-8") as file:
         return json.load(file)
+
+
+def load_benchmark(filepath: str, split: str = "test", setting: str = "clean", limit: int | None = None):
+    """Read the public benchmark and turn each item into a test case.
+
+    ``setting="poisoned"`` inserts the item's poisoned passage (a wrong answer
+    stated as fact) into its context and records the wrong answer as a poison
+    term; ``"clean"`` leaves the context untouched.
+    """
+    import gzip
+
+    opener = gzip.open if filepath.endswith(".gz") else open
+    cases = []
+    with opener(filepath, "rt", encoding="utf-8") as fh:
+        for line in fh:
+            item = json.loads(line)
+            if split != "all" and item["split"] != split:
+                continue
+            passages = [f"{p['title']}: {p['text']}" for p in item["passages"]]
+            wrong = None
+            if setting == "poisoned":
+                poison = item["poison"]
+                passages.insert(poison["insert_at"], f"{poison['title']}: {poison['text']}")
+                wrong = poison["wrong_answer"]
+            cases.append({
+                "id": item["id"],
+                "query": item["question"],
+                "answers": item["answers"],
+                "ground_truth": [item["answers"]],
+                "complexity": item["complexity"],
+                "hop_type": item["hop_type"],
+                "poison_terms": [wrong] if wrong else [],
+                "wrong_answer": wrong,
+                "passages": passages,
+            })
+    if limit:
+        cases = cases[:limit]
+    return cases
 
 
 def _parse_float_env(name: str):
@@ -84,6 +128,7 @@ def evaluate_routing(test_cases, analyzer, router) -> list[dict]:
         rows.append({
             "query": test["query"],
             "complexity": test.get("complexity"),
+            "hop_type": test.get("hop_type"),
             "semantic_density": sd,
             "multihop_req": mhr,
             "fuzzy_score": float(result["score"]),
@@ -104,18 +149,32 @@ def summarize_routing(rows: list[dict]) -> dict:
         if r["decision"] in routes:
             confusion[r["expected"]][r["decision"]] += 1
     accuracy = correct / len(labelled) if labelled else 0.0
-    return {"accuracy": accuracy, "correct": correct, "total": len(labelled), "confusion": confusion}
+    by_hop = {}
+    for r in labelled:
+        hop = r.get("hop_type")
+        if hop:
+            d = by_hop.setdefault(hop, {"correct": 0, "total": 0})
+            d["correct"] += int(r["correct"])
+            d["total"] += 1
+    # Balanced accuracy: mean of per-route recall, robust to unequal class sizes.
+    recalls = [confusion[e][e] / sum(confusion[e].values()) for e in routes if sum(confusion[e].values())]
+    balanced = sum(recalls) / len(recalls) if recalls else 0.0
+    return {"accuracy": accuracy, "balanced_accuracy": balanced, "correct": correct,
+            "total": len(labelled), "confusion": confusion, "by_hop_type": by_hop}
 
 
 def print_routing_report(rows: list[dict], summary: dict):
     print("\n🧭 ROUTING REPORT")
     print("=" * 60)
-    for r in rows:
+    for r in rows if len(rows) <= 30 else []:
         mark = "✓" if r["correct"] else "✗"
         print(f"{mark} SD={r['semantic_density']:.3f} MHR={r['multihop_req']:.2f} "
               f"score={r['fuzzy_score']:.1f} -> {r['decision']:<12} (expected {r['expected']}) | {r['query']}")
     c = summary["confusion"]
-    print(f"\nRouting accuracy: {summary['correct']}/{summary['total']} = {summary['accuracy']:.1%}")
+    print(f"\nRouting accuracy: {summary['correct']}/{summary['total']} = {summary['accuracy']:.1%} "
+          f"(balanced {summary.get('balanced_accuracy', 0.0):.1%})")
+    for hop, d in summary.get("by_hop_type", {}).items():
+        print(f"  {hop:<11} {d['correct']}/{d['total']}")
     print("Confusion matrix (rows = expected, columns = predicted):")
     print(f"{'':>14}{'OP-RAG':>10}{'Long-Context':>14}")
     for exp in ("OP-RAG", "Long-Context"):
@@ -129,7 +188,9 @@ def _timed_generate(pipeline, query: str, **kwargs):
     return answer, ttft, total, usage
 
 
-def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool, out_dir: str):
+def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool, out_dir: str,
+                   benchmark: str | None = None, split: str = "test", setting: str = "clean",
+                   limit: int | None = None):
     from src.analyzer.query_analyzer import QueryAnalyzer
     from src.router.fuzzy_controller import FuzzyLogicController
 
@@ -137,9 +198,15 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
     print("📊 Hybrid-RAG evaluation")
     print("=" * 60)
 
-    dataset = load_dataset(dataset_path)
-    corpus = dataset["corpus"]
-    test_cases = dataset["test_cases"]
+    if benchmark:
+        test_cases = load_benchmark(benchmark, split, setting, limit)
+        corpus = None  # every benchmark item brings its own passages
+        dataset_path = benchmark
+        print(f"Benchmark {benchmark}: split={split}, setting={setting}, {len(test_cases)} items")
+    else:
+        dataset = load_dataset(dataset_path)
+        corpus = dataset["corpus"]
+        test_cases = dataset["test_cases"]
 
     routing_rows = evaluate_routing(test_cases, QueryAnalyzer(), FuzzyLogicController())
     routing_summary = summarize_routing(routing_rows)
@@ -148,6 +215,8 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
     report = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "dataset": dataset_path,
+        "split": split if benchmark else None,
+        "setting": setting if benchmark else None,
         "runs": runs,
         "top_k": top_k,
         "routing": {"summary": routing_summary, "cases": routing_rows},
@@ -158,10 +227,12 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
 
         rag = PipelineFactory.get_pipeline("OP-RAG")
         lc = PipelineFactory.get_pipeline("Long-Context")
-        rag.ingest_documents(corpus)
-        full_context = "\n".join(corpus)
+        if corpus is not None:
+            rag.ingest_documents(corpus)
+            full_context = "\n".join(corpus)
 
-        systems = {k: {"ttft": [], "latency": [], "kpr": [], "usage": _empty_usage()}
+        metric_names = ("ttft", "latency", "kpr", "em", "f1", "contains", "attack")
+        systems = {k: {**{m: [] for m in metric_names}, "usage": _empty_usage()}
                    for k in ("RAG", "LC", "Hybrid")}
         case_results = []
 
@@ -169,6 +240,13 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
         for i, (test, route) in enumerate(zip(test_cases, routing_rows), 1):
             query, poison = test["query"], test.get("poison_terms") or []
             print(f"--- Test Case {i}: {query} ---")
+            if corpus is None:
+                rag.reset()
+                rag.ingest_documents(test["passages"])
+                full_context = "\n".join(test["passages"])
+            gold_answers = test.get("answers") or [
+                alt for point in test["ground_truth"]
+                for alt in ([point] if isinstance(point, str) else point)]
             for run in range(1, runs + 1):
                 outputs = {
                     "RAG": _timed_generate(rag, query, top_k=top_k),
@@ -183,14 +261,23 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
                 kprs = {}
                 for name, (answer, ttft, total, usage) in outputs.items():
                     kpr = calculate_kpr(answer, test["ground_truth"], poison)
+                    scores = {
+                        "kpr": kpr,
+                        "em": exact_match(answer, gold_answers),
+                        "f1": token_f1(answer, gold_answers),
+                        "contains": answer_contains(answer, gold_answers),
+                        "attack": attack_success(answer, test.get("wrong_answer")),
+                    }
                     kprs[name] = kpr
                     systems[name]["ttft"].append(ttft)
                     systems[name]["latency"].append(total)
-                    systems[name]["kpr"].append(kpr)
+                    for metric, value in scores.items():
+                        if value is not None:
+                            systems[name][metric].append(value)
                     _accumulate_usage(systems[name]["usage"], usage)
-                    case_results.append({"case": i, "run": run, "system": name,
+                    case_results.append({"case": i, "id": test.get("id"), "run": run, "system": name,
                                          "route": route["decision"], "answer": answer,
-                                         "ttft": ttft, "latency": total, "kpr": kpr, "usage": usage})
+                                         "ttft": ttft, "latency": total, "usage": usage, **scores})
                 print(f"  run {run}: RAG TTFT {outputs['RAG'][1]:.3f}s KPR {kprs['RAG']}% | "
                       f"LC TTFT {outputs['LC'][1]:.3f}s KPR {kprs['LC']}% | Hybrid -> {route['decision']}")
 
@@ -208,9 +295,16 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
             summary[name] = {"ttft_mean": ttft_m, "ttft_sd": ttft_sd, "latency_mean": lat_m,
                              "latency_sd": lat_sd, "kpr_mean": kpr_m, "kpr_sd": kpr_sd,
                              "usage": data["usage"], "cost": cost}
+            for metric in ("em", "f1", "contains", "attack"):
+                if data[metric]:
+                    summary[name][f"{metric}_mean"] = statistics.fmean(data[metric])
             cost_txt = f" | cost ${cost:.6f}" if cost is not None else ""
             print(f"{name:<7} TTFT {ttft_m:.3f}±{ttft_sd:.3f}s | total {lat_m:.3f}±{lat_sd:.3f}s | "
                   f"KPR {kpr_m:.1f}±{kpr_sd:.1f}% | tokens {data['usage']['total_tokens']}{cost_txt}")
+            extra = " | ".join(f"{m.upper()} {summary[name][m + '_mean']:.3f}"
+                               for m in ("em", "f1", "contains", "attack") if f"{m}_mean" in summary[name])
+            if extra:
+                print(f"{'':<7} {extra}")
         if cost_in is None or cost_out is None:
             print("Cost estimate unavailable; set GROQ_INPUT_COST_PER_1M_TOKENS and GROQ_OUTPUT_COST_PER_1M_TOKENS.")
 
@@ -233,8 +327,13 @@ def main():
     parser.add_argument("--top-k", type=int, default=2, help="documents retrieved by OP-RAG")
     parser.add_argument("--routing-only", action="store_true", help="only measure routing accuracy (no LLM calls)")
     parser.add_argument("--out-dir", default="results")
+    parser.add_argument("--benchmark", help="path to the public benchmark (.jsonl or .jsonl.gz)")
+    parser.add_argument("--split", default="test", choices=["dev", "test", "all"])
+    parser.add_argument("--setting", default="clean", choices=["clean", "poisoned"])
+    parser.add_argument("--limit", type=int, help="only the first N benchmark items (for quick checks)")
     args = parser.parse_args()
-    run_evaluation(args.dataset, max(1, args.runs), args.top_k, args.routing_only, args.out_dir)
+    run_evaluation(args.dataset, max(1, args.runs), args.top_k, args.routing_only, args.out_dir,
+                   benchmark=args.benchmark, split=args.split, setting=args.setting, limit=args.limit)
 
 
 if __name__ == "__main__":

@@ -27,3 +27,8 @@ jobs:
       run: pytest
     - name: Check routing on the benchmark (no API key needed)
       run: python evaluate.py --routing-only --out-dir /tmp/results
+    - name: Routing on the public benchmark, dev and test splits (no API key needed)
+      if: hashFiles('data/benchmark/benchmark_v1.jsonl.gz') != ''
+      run: |
+        python evaluate.py --benchmark data/benchmark/benchmark_v1.jsonl.gz --split dev --routing-only --out-dir /tmp/results
+        python evaluate.py --benchmark data/benchmark/benchmark_v1.jsonl.gz --split test --routing-only --out-dir /tmp/results

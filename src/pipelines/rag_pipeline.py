@@ -41,6 +41,11 @@ class RAGPipeline(RetrievalStrategy):
             self.client = Groq(api_key=api_key)
         self.llm_model = llm_model
 
+    def reset(self):
+        """Empty the index, e.g. before loading the passages of the next benchmark item."""
+        self.index = faiss.IndexFlatL2(self.dimension)
+        self.documents = []
+
     def ingest_documents(self, docs: list[str]):
         if not docs: return
         print(f"Ingesting {len(docs)} documents into FAISS index...")
