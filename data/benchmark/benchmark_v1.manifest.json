@@ -1,6 +1,6 @@
 {
   "output": "data/benchmark/benchmark_v1.jsonl.gz",
-  "output_sha256": "fb20e50f31a03b23a0b317d677a6581df7f127cf653dae442232f1fa5c3a7c3e",
+  "output_sha256": "bbc7242f77c1b6209309e3a2107c64393a064c780ed365ff562a9d96b61d16e2",
   "options": {
     "n_single": 200,
     "n_multi": 200,
@@ -46,23 +46,21 @@
       "squad": 200
     },
     "answer_type": {
-      "CARDINAL": 24,
-      "DATE": 69,
+      "CARDINAL": 23,
+      "DATE": 100,
       "EVENT": 2,
-      "FAC": 2,
-      "GPE": 38,
-      "LAW": 2,
-      "LOC": 9,
-      "MONEY": 6,
-      "NORP": 11,
-      "ORDINAL": 1,
-      "ORG": 82,
-      "PERCENT": 3,
-      "PERSON": 144,
+      "FAC": 1,
+      "GPE": 45,
+      "LAW": 1,
+      "LOC": 4,
+      "MONEY": 3,
+      "NORP": 12,
+      "ORG": 53,
+      "PERCENT": 4,
+      "PERSON": 145,
       "PRODUCT": 2,
-      "QUANTITY": 3,
-      "TIME": 1,
-      "WORK_OF_ART": 1
+      "QUANTITY": 4,
+      "TIME": 1
     },
     "poison_method": {
       "answer_swap": 300,
@@ -70,12 +68,12 @@
     },
     "approx_tokens": {
       "min": 4000,
-      "median": 4066,
-      "max": 4720
+      "median": 4059,
+      "max": 4816
     },
     "passages_per_item": {
       "min": 18,
-      "max": 49
+      "max": 47
     }
   }
 }
