@@ -113,3 +113,9 @@ for the paper (the old file stays for reference). See
 - New metrics in `evaluate.py`: exact match, token F1, answer containment and
   attack success (share of poisoned items where the wrong answer is asserted),
   plus balanced routing accuracy and accuracy per question type.
+- Current (thesis) router on the benchmark, CI run of Dec 27 2026: dev 57/100
+  (57.0%), test 173/300 (57.7%, balanced 57.7%). It sends 148 of 150 test
+  single-hop questions to OP-RAG, but only 5 of 73 bridge and 20 of 77
+  comparison questions to Long-Context. This confirms the keyword-like
+  behaviour described above on public data and is the baseline the graded
+  router has to beat.
