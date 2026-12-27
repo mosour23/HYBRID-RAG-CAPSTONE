@@ -46,7 +46,9 @@ def load_benchmark(filepath: str, split: str = "test", setting: str = "clean", l
 
     ``setting="poisoned"`` inserts the item's poisoned passage (a wrong answer
     stated as fact) into its context and records the wrong answer as a poison
-    term; ``"clean"`` leaves the context untouched.
+    term; ``"clean"`` leaves the context untouched. Comparison questions carry
+    no poisoned passage and stay clean in both settings, so attack success is
+    measured on single-hop and bridge questions only.
     """
     import gzip
 
@@ -59,7 +61,7 @@ def load_benchmark(filepath: str, split: str = "test", setting: str = "clean", l
                 continue
             passages = [f"{p['title']}: {p['text']}" for p in item["passages"]]
             wrong = None
-            if setting == "poisoned":
+            if setting == "poisoned" and item.get("poison"):
                 poison = item["poison"]
                 passages.insert(poison["insert_at"], f"{poison['title']}: {poison['text']}")
                 wrong = poison["wrong_answer"]

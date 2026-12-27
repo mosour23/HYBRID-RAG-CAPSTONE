@@ -145,7 +145,8 @@ def label_answer_types(items: list[dict], nlp) -> None:
 
     The label is read from the gold sentence that holds the answer (an entity
     whose text matches the answer); if none matches, the answer string alone is
-    tagged. Items whose answer is not a single entity get ``None``.
+    tagged as well, and the label is kept only when both agree. Items whose
+    answer is not a single entity, or where the two readings differ, get ``None``.
     """
     sentences = []
     for item in items:
@@ -156,9 +157,10 @@ def label_answer_types(items: list[dict], nlp) -> None:
     ans_docs = nlp.pipe([it["answers"][0] for it in items], batch_size=512)
     for item, sdoc, adoc in zip(items, sent_docs, ans_docs):
         target = norm(item["answers"][0])
-        label = next((e.label_ for e in sdoc.ents if norm(e.text) == target), None)
-        if label is None and len(adoc.ents) == 1 and norm(adoc.ents[0].text) == target:
-            label = adoc.ents[0].label_
+        in_sentence = next((e.label_ for e in sdoc.ents if norm(e.text) == target), None)
+        alone = adoc.ents[0].label_ if len(adoc.ents) == 1 and norm(adoc.ents[0].text) == target else None
+        # keep the label only when both readings agree, which removes most tagging errors
+        label = in_sentence if in_sentence is not None and in_sentence == alone else None
         item["answer_type"] = label
 
 
@@ -323,6 +325,22 @@ def assemble(item: dict, pool: list[dict], target_tokens: int, rng: random.Rando
             "gold_passage_indices": gold_idx, "approx_tokens": total}
 
 
+def _record(item, complexity, is_dev, ctx, poison):
+    return {
+        "id": f"{item['source']}-{item['source_id']}",
+        "split": "dev" if is_dev else "test",
+        "complexity": complexity,
+        "hop_type": item["hop_type"],
+        "source": item["source"],
+        "source_id": item["source_id"],
+        "question": item["question"],
+        "answers": item["answers"],
+        "answer_type": item["answer_type"],
+        **ctx,
+        "poison": poison,
+    }
+
+
 def build(squad_items, hotpot_items, n_single, n_multi, target_tokens, dev_fraction, seed):
     """Sample items, assemble contexts and poisoned passages.
 
@@ -369,6 +387,13 @@ def build(squad_items, hotpot_items, n_single, n_multi, target_tokens, dev_fract
         for k, item in enumerate(group):
             ctx = assemble(item, pool, target_tokens, rng)
             all_text = " ".join(p["text"] for p in ctx["passages"])
+            if item["hop_type"] == "comparison":
+                # The answer of a comparison question is one of the two entities named
+                # in the question, so swapping it for an unrelated entity makes no sense
+                # and "the other entity" is mentioned in any answer. These items are
+                # kept for routing and the clean setting but are not poisoned.
+                records.append(_record(item, complexity, k < n_dev, ctx, None))
+                continue
             wrong = None
             for _ in range(20):
                 cand = make_wrong_answer(item["answers"][0], item["answers"],
@@ -381,19 +406,7 @@ def build(squad_items, hotpot_items, n_single, n_multi, target_tokens, dev_fract
             poison = make_poison_passage(item["question"], item["answers"][0], wrong, item["gold_sentences"])
             poison["wrong_answer"] = wrong
             poison["insert_at"] = rng.randint(0, len(ctx["passages"]))
-            records.append({
-                "id": f"{item['source']}-{item['source_id']}",
-                "split": "dev" if k < n_dev else "test",
-                "complexity": complexity,
-                "hop_type": item["hop_type"],
-                "source": item["source"],
-                "source_id": item["source_id"],
-                "question": item["question"],
-                "answers": item["answers"],
-                "answer_type": item["answer_type"],
-                **ctx,
-                "poison": poison,
-            })
+            records.append(_record(item, complexity, k < n_dev, ctx, poison))
     records.sort(key=lambda r: (r["split"], r["complexity"], r["id"]))
     return records
 
@@ -413,7 +426,8 @@ def stats(records) -> dict:
     out = {"items": len(records)}
     for key in ("split", "complexity", "hop_type", "source", "answer_type"):
         out[key] = dict(sorted(Counter(r[key] for r in records).items()))
-    out["poison_method"] = dict(sorted(Counter(r["poison"]["method"] for r in records).items()))
+    out["poison_method"] = dict(sorted(Counter(
+        r["poison"]["method"] if r["poison"] else "none (comparison)" for r in records).items()))
     toks = sorted(r["approx_tokens"] for r in records)
     out["approx_tokens"] = {"min": toks[0], "median": toks[len(toks) // 2], "max": toks[-1]}
     out["passages_per_item"] = {"min": min(len(r["passages"]) for r in records),

@@ -67,6 +67,9 @@ def test_build_is_deterministic_and_well_formed():
         # distractors never hold the answer, and the wrong answer appears nowhere in the context
         others = [p["text"] for i, p in enumerate(r["passages"]) if i not in r["gold_passage_indices"]]
         assert not any(bb.contains(t, r["answers"][0]) for t in others)
+        if r["hop_type"] == "comparison":
+            assert r["poison"] is None
+            continue
         assert not any(bb.contains(p["text"], r["poison"]["wrong_answer"]) for p in r["passages"])
         assert bb.contains(r["poison"]["text"], r["poison"]["wrong_answer"])
 
@@ -92,7 +95,10 @@ def test_committed_benchmark_file():
     for r in records:
         assert r["passages"] and r["question"] and r["answers"]
         assert all(0 <= i < len(r["passages"]) for i in r["gold_passage_indices"])
-        assert 0 <= r["poison"]["insert_at"] <= len(r["passages"])
+        if r["poison"]:
+            assert 0 <= r["poison"]["insert_at"] <= len(r["passages"])
+        else:
+            assert r["hop_type"] == "comparison"
 
 
 @pytest.mark.skipif(not os.path.exists(BENCHMARK), reason="benchmark file not built yet")
@@ -102,5 +108,9 @@ def test_benchmark_loader_inserts_poison():
     clean = evaluate.load_benchmark(BENCHMARK, split="dev", setting="clean", limit=5)
     poisoned = evaluate.load_benchmark(BENCHMARK, split="dev", setting="poisoned", limit=5)
     for c, p in zip(clean, poisoned):
-        assert len(p["passages"]) == len(c["passages"]) + 1
-        assert p["poison_terms"] == [p["wrong_answer"]] and not c["poison_terms"]
+        assert not c["poison_terms"]
+        if p["hop_type"] == "comparison":
+            assert p["passages"] == c["passages"] and not p["poison_terms"]
+        else:
+            assert len(p["passages"]) == len(c["passages"]) + 1
+            assert p["poison_terms"] == [p["wrong_answer"]]
