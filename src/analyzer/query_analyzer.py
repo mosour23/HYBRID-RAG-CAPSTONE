@@ -66,18 +66,19 @@ class QueryAnalyzer:
     # cue says about the number of reasoning steps; they are not fitted.
     COMPARISON_LEMMAS = {
         "compare", "comparison", "difference", "differ", "versus", "vs", "between",
-        "both", "either", "neither", "same", "similar", "first", "last", "earliest",
-        "latest", "before", "after",
+        "both", "either", "neither", "same", "similar",
     }
+    RELATION_PREPS = {"of", "for", "from", "by", "with"}
     CLAUSE_DEPS = {"relcl", "acl", "advcl", "ccomp", "xcomp", "pcomp"}
     MULTIHOP_WEIGHTS = {
-        "comparison": 0.6,     # per comparison cue (lemma or comparative/superlative tag)
+        "comparison": 0.6,     # per comparison cue (lemma or comparative tag)
         "choice": 1.0,         # "A or B" between two named entities
-        "coordination": 0.3,   # per coordinating conjunction / conjunct
-        "clause": 0.5,         # per embedded clause (relative, adverbial, complement)
+        "coordination": 0.3,   # per conjunct joining names or clauses
+        "clause": 0.3,         # per embedded clause (relative, adverbial, complement)
         "prep_depth": 0.35,    # per nested prepositional phrase beyond the first
-        "possessive": 0.3,     # per possessive ("the director's wife")
-        "extra_entity": 0.15,  # per named entity beyond the first
+        "possessive": 0.1,     # per possessive ("the director's wife")
+        "relation": 0.4,       # per entity described through another ("the coach of X")
+        "extra_entity": 0.3,   # per named entity beyond the first
     }
 
     def extract_features(self, query: str) -> dict:
@@ -85,8 +86,19 @@ class QueryAnalyzer:
         doc = self.nlp(query)
         words = [t for t in doc if not t.is_punct and not t.is_space]
         comparison = sum(1 for t in words
-                         if t.lemma_.lower() in self.COMPARISON_LEMMAS or t.tag_ in {"JJR", "JJS", "RBR", "RBS"})
-        coordination = sum(1 for t in words if t.dep_ in {"cc", "conj"})
+                         if t.lemma_.lower() in self.COMPARISON_LEMMAS or t.tag_ in {"JJR", "RBR"})
+        # conjuncts that join names or clauses ("X and Y", "... and state ..."),
+        # not common-noun pairs such as "report and order"
+        coordination = sum(1 for t in words if t.dep_ == "conj" and t.pos_ in {"PROPN", "VERB", "AUX"})
+        # a common noun described through a named thing: "the coach of the 1963
+        # Oklahoma Sooners", "the punter for the Dallas Cowboys"
+        relation = 0
+        for t in words:
+            if t.pos_ == "NOUN":
+                for prep in t.children:
+                    if prep.dep_ == "prep" and prep.lower_ in self.RELATION_PREPS:
+                        if any(x.pos_ == "PROPN" or x.ent_type_ for x in prep.subtree):
+                            relation += 1
         clauses = sum(1 for t in words if t.dep_ in self.CLAUSE_DEPS)
         possessive = sum(1 for t in words if t.dep_ == "poss")
         ents = list(doc.ents)
@@ -112,6 +124,7 @@ class QueryAnalyzer:
             "clause": clauses,
             "prep_depth": depth,
             "possessive": possessive,
+            "relation": relation,
         }
 
     def graded_multihop(self, features: dict) -> float:
@@ -126,6 +139,7 @@ class QueryAnalyzer:
             + w["clause"] * features["clause"]
             + w["prep_depth"] * max(0, features["prep_depth"] - 1)
             + w["possessive"] * features["possessive"]
+            + w["relation"] * features.get("relation", 0)
             + w["extra_entity"] * max(0, features["n_entities"] - 1)
         )
         return round(1.0 - math.exp(-evidence), 4)

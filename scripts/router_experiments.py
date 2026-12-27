@@ -35,7 +35,7 @@ from evaluate import load_benchmark  # noqa: E402
 from src.router.graded_router import DEFAULT_PARAMS, mamdani_scores  # noqa: E402
 
 FEATURES = ["comparison", "choice", "coordination", "clause", "prep_depth", "possessive",
-            "n_entities", "n_words", "semantic_density"]
+            "relation", "n_entities", "n_words", "semantic_density"]
 
 
 def balanced_accuracy(y_true, y_pred):

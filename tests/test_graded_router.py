@@ -46,13 +46,13 @@ def test_graded_multihop_is_continuous_and_monotone():
     pytest.importorskip("spacy")
     from src.analyzer.query_analyzer import QueryAnalyzer
 
+    qa = QueryAnalyzer.__new__(QueryAnalyzer)  # graded_multihop needs no spaCy model
     base = {"comparison": 0, "choice": 0, "coordination": 0, "clause": 0, "prep_depth": 1,
-            "possessive": 0, "n_entities": 1}
-    score = QueryAnalyzer.graded_multihop(None, base)
-    assert score == 0.0
+            "possessive": 0, "relation": 0, "n_entities": 1}
+    assert qa.graded_multihop(base) == 0.0
     more = dict(base, clause=1)
     most = dict(base, clause=1, comparison=1)
-    s1, s2 = QueryAnalyzer.graded_multihop(None, more), QueryAnalyzer.graded_multihop(None, most)
+    s1, s2 = qa.graded_multihop(more), qa.graded_multihop(most)
     assert 0.0 < s1 < s2 < 1.0
 
 
