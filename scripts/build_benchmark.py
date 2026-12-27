@@ -20,8 +20,9 @@ Source files are downloaded once
 into ``data/raw/`` (git-ignored). Output is deterministic for a given seed and
 set of options, so anyone can rebuild the committed file and compare checksums.
 
-Building needs ``pyarrow`` (to read the HotpotQA Parquet file); nothing else
-outside the standard library.
+Building needs ``pyarrow`` (to read the HotpotQA Parquet file) and the pinned
+spaCy model from requirements.txt (to type the answers); reading the output
+needs nothing beyond the standard library.
 
 Licences: SQuAD v1.1 and HotpotQA are distributed under CC BY-SA 4.0; the
 derived benchmark file is shared under the same licence (see
@@ -92,31 +93,73 @@ def answer_shape(answer: str) -> str:
     return f"phrase{min(len(words), 3)}"
 
 
-def make_wrong_answer(answer: str, aliases: list[str], pool: list[str], rng: random.Random) -> str:
-    """Return a plausible but wrong answer of the same shape as ``answer``."""
-    shape = answer_shape(answer)
-    if shape == "year":
-        year = int(answer.strip())
-        delta = rng.choice([d for d in range(-15, 16) if d != 0])
-        return str(year + delta)
-    if shape == "number":
-        match = NUM_RE.search(answer)
-        raw = match.group(0)
-        value = float(raw.replace(",", ""))
-        decimals = len(raw.split(".")[1]) if "." in raw else 0
-        new = value
-        while new == value or new <= 0:
-            if value == 0:
-                new = float(rng.randint(1, 9))
-            else:
-                new = round(value * rng.choice([0.5, 0.6, 0.75, 1.5, 2, 3]), decimals)
-        new_txt = f"{new:,.{decimals}f}" if "," in raw else f"{new:.{decimals}f}"
-        return answer[:match.start()] + new_txt + answer[match.end():]
-    candidates = [p for p in pool if answer_shape(p) == shape
-                  and not any(contains(p, a) or contains(a, p) for a in aliases)]
-    if not candidates:
-        candidates = [p for p in pool if not any(contains(p, a) or contains(a, p) for a in aliases)]
-    return rng.choice(candidates)
+NUMERIC_TYPES = {"DATE", "TIME", "CARDINAL", "QUANTITY", "MONEY", "PERCENT", "ORDINAL", "year", "number"}
+YEARLIKE_RE = re.compile(r"(?<!\d)(\d{3,4})(?!\d)")
+
+
+def _perturb_number(answer: str, answer_type: str, rng: random.Random) -> str | None:
+    if answer_type in {"DATE", "year"}:
+        match = YEARLIKE_RE.search(answer)
+        if match:
+            year = int(match.group(1))
+            new = year + rng.choice([d for d in range(-15, 16) if d != 0])
+            return answer[:match.start(1)] + str(new) + answer[match.end(1):]
+    match = NUM_RE.search(answer)
+    if not match:
+        return None
+    raw = match.group(0)
+    value = float(raw.replace(",", ""))
+    decimals = len(raw.split(".")[1]) if "." in raw else 0
+    new = value
+    while new == value or new <= 0:
+        if value == 0:
+            new = float(rng.randint(1, 9))
+        else:
+            new = round(value * rng.choice([0.5, 0.6, 0.75, 1.5, 2, 3]), decimals)
+    new_txt = f"{new:,.{decimals}f}" if "," in raw else f"{new:.{decimals}f}"
+    return answer[:match.start()] + new_txt + answer[match.end():]
+
+
+def make_wrong_answer(answer: str, aliases: list[str], pool: list[str], rng: random.Random,
+                      answer_type: str | None = None) -> str | None:
+    """Return a wrong answer of the same type as ``answer``.
+
+    Type-preserving substitution in the spirit of the corpus substitution of
+    Longpre et al. (2021): numbers and dates are perturbed, named entities are
+    replaced by another answer of the same entity type taken from the sources.
+    ``pool`` holds candidate answers that already share ``answer``'s type.
+    """
+    answer_type = answer_type or answer_shape(answer)
+    if answer_type in NUMERIC_TYPES and NUM_RE.search(answer):
+        return _perturb_number(answer, answer_type, rng)
+    def overlaps(p):
+        return any(contains(p, a) or contains(a, p) for a in aliases)
+    n_words = len(answer.split())
+    close = [p for p in pool if abs(len(p.split()) - n_words) <= 1 and not overlaps(p)]
+    candidates = close or [p for p in pool if not overlaps(p)]
+    return rng.choice(candidates) if candidates else None
+
+
+def label_answer_types(items: list[dict], nlp) -> None:
+    """Set ``item["answer_type"]`` to the spaCy entity label of the answer.
+
+    The label is read from the gold sentence that holds the answer (an entity
+    whose text matches the answer); if none matches, the answer string alone is
+    tagged. Items whose answer is not a single entity get ``None``.
+    """
+    sentences = []
+    for item in items:
+        ans = item["answers"][0]
+        sent = next((s for _, s in item["gold_sentences"] if contains(s, ans)), "")
+        sentences.append(sent)
+    sent_docs = nlp.pipe(sentences, batch_size=256)
+    ans_docs = nlp.pipe([it["answers"][0] for it in items], batch_size=512)
+    for item, sdoc, adoc in zip(items, sent_docs, ans_docs):
+        target = norm(item["answers"][0])
+        label = next((e.label_ for e in sdoc.ents if norm(e.text) == target), None)
+        if label is None and len(adoc.ents) == 1 and norm(adoc.ents[0].text) == target:
+            label = adoc.ents[0].label_
+        item["answer_type"] = label
 
 
 def replace_first(text: str, old: str, new: str) -> str | None:
@@ -281,7 +324,23 @@ def assemble(item: dict, pool: list[dict], target_tokens: int, rng: random.Rando
 
 
 def build(squad_items, hotpot_items, n_single, n_multi, target_tokens, dev_fraction, seed):
+    """Sample items, assemble contexts and poisoned passages.
+
+    Items must carry ``answer_type`` (see ``label_answer_types``); only items
+    whose answer is a typed entity, number or date are sampled, so that the
+    poisoned answer can be of the same type as the true one.
+    """
     rng = random.Random(seed)
+    all_items = squad_items + hotpot_items
+    for x in all_items:
+        x.setdefault("answer_type", answer_shape(x["answers"][0]))
+    squad_items = [x for x in squad_items if x["answer_type"]]
+    hotpot_items = [x for x in hotpot_items if x["answer_type"]]
+    pool_by_type = {}
+    for x in all_items:
+        if x["answer_type"]:
+            pool_by_type.setdefault(x["answer_type"], set()).add(x["answers"][0])
+    pool_by_type = {k: sorted(v) for k, v in pool_by_type.items()}
     singles = rng.sample(squad_items, n_single)
     bridge = [x for x in hotpot_items if x["hop_type"] == "bridge"]
     comparison = [x for x in hotpot_items if x["hop_type"] == "comparison"]
@@ -301,7 +360,6 @@ def build(squad_items, hotpot_items, n_single, n_multi, target_tokens, dev_fract
             seen.add(p["text"])
             uniq.append(p)
     pool = uniq
-    answer_pool = sorted({x["answers"][0] for x in squad_items + hotpot_items})
 
     records = []
     for complexity, group in (("low", singles), ("high", multis)):
@@ -313,8 +371,9 @@ def build(squad_items, hotpot_items, n_single, n_multi, target_tokens, dev_fract
             all_text = " ".join(p["text"] for p in ctx["passages"])
             wrong = None
             for _ in range(20):
-                cand = make_wrong_answer(item["answers"][0], item["answers"], answer_pool, rng)
-                if not contains(all_text, cand) and not any(contains(cand, a) for a in item["answers"]):
+                cand = make_wrong_answer(item["answers"][0], item["answers"],
+                                         pool_by_type.get(item["answer_type"], []), rng, item["answer_type"])
+                if cand and not contains(all_text, cand) and not any(contains(cand, a) for a in item["answers"]):
                     wrong = cand
                     break
             if wrong is None:
@@ -331,6 +390,7 @@ def build(squad_items, hotpot_items, n_single, n_multi, target_tokens, dev_fract
                 "source_id": item["source_id"],
                 "question": item["question"],
                 "answers": item["answers"],
+                "answer_type": item["answer_type"],
                 **ctx,
                 "poison": poison,
             })
@@ -351,7 +411,7 @@ def write_jsonl_gz(records, path):
 
 def stats(records) -> dict:
     out = {"items": len(records)}
-    for key in ("split", "complexity", "hop_type", "source"):
+    for key in ("split", "complexity", "hop_type", "source", "answer_type"):
         out[key] = dict(sorted(Counter(r[key] for r in records).items()))
     out["poison_method"] = dict(sorted(Counter(r["poison"]["method"] for r in records).items()))
     toks = sorted(r["approx_tokens"] for r in records)
@@ -373,13 +433,21 @@ def main():
     ap.add_argument("--out", default="data/benchmark/benchmark_v1.jsonl.gz")
     args = ap.parse_args()
 
+    import spacy  # pinned in requirements.txt; labels must match for a reproducible build
+
+    nlp = spacy.load("en_core_web_sm", disable=["lemmatizer"])
     squad_paths, hotpot_paths = download("squad", args.raw_dir), download("hotpot", args.raw_dir)
-    records = build(load_squad(squad_paths[0]), load_hotpot(read_hotpot_parquet(hotpot_paths)),
-                    args.n_single, args.n_multi, args.target_tokens, args.dev_fraction, args.seed)
+    squad_items = load_squad(squad_paths[0])
+    hotpot_items = load_hotpot(read_hotpot_parquet(hotpot_paths))
+    print(f"Tagging answer types for {len(squad_items) + len(hotpot_items)} items with spaCy ...")
+    label_answer_types(squad_items + hotpot_items, nlp)
+    records = build(squad_items, hotpot_items, args.n_single, args.n_multi,
+                    args.target_tokens, args.dev_fraction, args.seed)
     write_jsonl_gz(records, args.out)
     manifest = {
         "output": args.out, "output_sha256": sha256(args.out),
         "options": {k: v for k, v in vars(args).items() if k not in {"raw_dir", "out"}},
+        "spacy": {"version": spacy.__version__, "model": nlp.meta["name"] + "-" + nlp.meta["version"]},
         "sources": {name: {"url": SOURCES[name], "files": {os.path.basename(p): sha256(p) for p in paths}}
                     for name, paths in (("squad", squad_paths), ("hotpot", hotpot_paths))},
         "stats": stats(records),
