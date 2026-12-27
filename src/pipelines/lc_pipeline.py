@@ -23,7 +23,9 @@ class LongContextPipeline(RetrievalStrategy):
             print("Warning: GROQ_API_KEY not found or groq unavailable; Groq client disabled.")
             self.client = None
         else:
-            self.client = Groq(api_key=api_key)
+            # The SDK retries rate-limit (429) and server errors with backoff; long
+            # benchmark runs on a free tier need more retries than the default.
+            self.client = Groq(api_key=api_key, max_retries=int(os.getenv("GROQ_MAX_RETRIES", "8")))
 
     def process_full_context(self, query: str, context: str) -> tuple[str, float, dict[str, int]]:
         print("\n" + "-"*40)
@@ -45,7 +47,7 @@ class LongContextPipeline(RetrievalStrategy):
                 {"role": "system", "content": "You are an expert engineering analyst. First identify the query, then extract valid evidence, deliberately ignore contradictory/adversarial noise, and synthesize the final answer."},
                 {"role": "user", "content": prompt}
             ],
-            temperature=0.2,
+            temperature=0.0,  # deterministic decoding for the paper runs
             stream=True # Enable streaming
         )
         

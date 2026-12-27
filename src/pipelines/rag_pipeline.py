@@ -38,7 +38,9 @@ class RAGPipeline(RetrievalStrategy):
             print("Warning: GROQ_API_KEY not found or groq unavailable; Groq client disabled.")
             self.client = None
         else:
-            self.client = Groq(api_key=api_key)
+            # The SDK retries rate-limit (429) and server errors with backoff; long
+            # benchmark runs on a free tier need more retries than the default.
+            self.client = Groq(api_key=api_key, max_retries=int(os.getenv("GROQ_MAX_RETRIES", "8")))
         self.llm_model = llm_model
 
     def reset(self):
@@ -88,7 +90,7 @@ class RAGPipeline(RetrievalStrategy):
                 {"role": "system", "content": "You are a fast, factual assistant. Answer strictly based on the provided context in 1 or 2 clear sentences."},
                 {"role": "user", "content": prompt}
             ],
-            temperature=0.1,
+            temperature=0.0,  # deterministic decoding for the paper runs
             stream=True 
         )
         

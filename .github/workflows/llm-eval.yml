@@ -1,0 +1,93 @@
+name: LLM evaluation
+
+# Runs OP-RAG, Long-Context and the Hybrid router on the public benchmark with
+# Llama 3.1 8B on Groq. Start it by hand: Actions tab > "LLM evaluation" >
+# "Run workflow". Needs the repository secret GROQ_API_KEY.
+# Results (JSON per run, plus a JSONL file written as cases finish) are uploaded
+# as the "llm-eval-results" artifact; the summary also appears on the run page.
+on:
+  workflow_dispatch:
+    inputs:
+      split:
+        description: "Benchmark split"
+        type: choice
+        options: [test, dev, all]
+        default: test
+      settings:
+        description: "Settings to run (space-separated: clean poisoned)"
+        type: string
+        default: "clean poisoned"
+      runs:
+        description: "Runs per question (use 3 for the paper)"
+        type: string
+        default: "1"
+      limit:
+        description: "Only the first N questions (empty = all)"
+        type: string
+        default: ""
+      top_k:
+        description: "Passages retrieved by OP-RAG"
+        type: string
+        default: "4"
+      sleep:
+        description: "Seconds to wait after each question (rate limits)"
+        type: string
+        default: "0"
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+    - uses: actions/checkout@v4
+    - name: Check that the Groq key is set
+      run: |
+        if [ -z "$GROQ_API_KEY" ]; then
+          echo "::error::The repository secret GROQ_API_KEY is missing. Add it under Settings > Secrets and variables > Actions."
+          exit 1
+        fi
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.10'
+        cache: pip
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install torch --index-url https://download.pytorch.org/whl/cpu
+        pip install -r requirements.txt
+    - name: Run the evaluation
+      # inputs are passed through the environment, not pasted into the script
+      env:
+        IN_SPLIT: ${{ inputs.split }}
+        IN_SETTINGS: ${{ inputs.settings }}
+        IN_RUNS: ${{ inputs.runs }}
+        IN_LIMIT: ${{ inputs.limit }}
+        IN_TOPK: ${{ inputs.top_k }}
+        IN_SLEEP: ${{ inputs.sleep }}
+      run: |
+        set -o pipefail
+        LIMIT_ARG=()
+        if [ -n "$IN_LIMIT" ]; then LIMIT_ARG=(--limit "$IN_LIMIT"); fi
+        for SETTING in $IN_SETTINGS; do
+          case "$SETTING" in clean|poisoned) ;; *) echo "::error::unknown setting $SETTING"; exit 1;; esac
+          python evaluate.py --benchmark data/benchmark/benchmark_v1.jsonl.gz \
+            --split "$IN_SPLIT" --setting "$SETTING" --runs "$IN_RUNS" \
+            --top-k "$IN_TOPK" --sleep "$IN_SLEEP" "${LIMIT_ARG[@]}" \
+            --out-dir results | tee "results_${SETTING}.log"
+          echo "### ${SETTING}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          sed -n '/SUMMARY (mean/,/Raw results/p' "results_${SETTING}.log" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+        done
+    - name: Upload results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: llm-eval-results
+        path: results/
+        if-no-files-found: warn

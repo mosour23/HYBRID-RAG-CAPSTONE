@@ -199,7 +199,7 @@ def _timed_generate(pipeline, query: str, **kwargs):
 
 def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool, out_dir: str,
                    benchmark: str | None = None, split: str = "test", setting: str = "clean",
-                   limit: int | None = None, router_name: str = "graded"):
+                   limit: int | None = None, router_name: str = "graded", sleep: float = 0.0):
     from src.analyzer.query_analyzer import QueryAnalyzer
     from src.router.fuzzy_controller import FuzzyLogicController
 
@@ -252,6 +252,13 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
                    for k in ("RAG", "LC", "Hybrid")}
         case_results = []
 
+        # Case results are also appended to a JSONL file as they arrive, so a run
+        # that stops early (time limit, rate limit) still leaves its data.
+        os.makedirs(out_dir, exist_ok=True)
+        partial_path = os.path.join(
+            out_dir, f"cases_{router_name}_{setting if benchmark else 'thesis'}_"
+                     f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.jsonl")
+        partial = open(partial_path, "a", encoding="utf-8")
         print(f"\n🚀 Running {len(test_cases)} test cases x {runs} run(s)...\n")
         for i, (test, route) in enumerate(zip(test_cases, routing_rows), 1):
             query, poison = test["query"], test.get("poison_terms") or []
@@ -291,9 +298,15 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
                         if value is not None:
                             systems[name][metric].append(value)
                     _accumulate_usage(systems[name]["usage"], usage)
-                    case_results.append({"case": i, "id": test.get("id"), "run": run, "system": name,
-                                         "route": route["decision"], "answer": answer,
-                                         "ttft": ttft, "latency": total, "usage": usage, **scores})
+                    row = {"case": i, "id": test.get("id"), "run": run, "system": name,
+                           "hop_type": test.get("hop_type"), "route": route["decision"],
+                           "expected_route": route["expected"], "answer": answer,
+                           "ttft": ttft, "latency": total, "usage": usage, **scores}
+                    case_results.append(row)
+                    partial.write(json.dumps(row) + "\n")
+                partial.flush()
+                if sleep:
+                    time.sleep(sleep)
                 print(f"  run {run}: RAG TTFT {outputs['RAG'][1]:.3f}s KPR {kprs['RAG']}% | "
                       f"LC TTFT {outputs['LC'][1]:.3f}s KPR {kprs['LC']}% | Hybrid -> {route['decision']}")
 
@@ -324,8 +337,13 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
         if cost_in is None or cost_out is None:
             print("Cost estimate unavailable; set GROQ_INPUT_COST_PER_1M_TOKENS and GROQ_OUTPUT_COST_PER_1M_TOKENS.")
 
+        partial.close()
         report["summary"] = summary
         report["cases"] = case_results
+        # one machine-readable line for CI logs
+        print("SUMMARY_JSON " + json.dumps({"router": router_name, "split": split, "setting": setting,
+                                            "runs": runs, "top_k": top_k, "n": len(test_cases),
+                                            "summary": summary}))
 
     os.makedirs(out_dir, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -349,10 +367,12 @@ def main():
     parser.add_argument("--limit", type=int, help="only the first N benchmark items (for quick checks)")
     parser.add_argument("--router", default="graded", choices=["graded", "thesis"],
                         help="graded fuzzy router (paper) or the original thesis router")
+    parser.add_argument("--sleep", type=float, default=0.0,
+                        help="seconds to wait after each query (to stay under API rate limits)")
     args = parser.parse_args()
     run_evaluation(args.dataset, max(1, args.runs), args.top_k, args.routing_only, args.out_dir,
                    benchmark=args.benchmark, split=args.split, setting=args.setting, limit=args.limit,
-                   router_name=args.router)
+                   router_name=args.router, sleep=args.sleep)
 
 
 if __name__ == "__main__":
