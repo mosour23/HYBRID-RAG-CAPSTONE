@@ -91,3 +91,31 @@ because the metric and timing changed. Report the new numbers.
 6. **Reproducibility**
    - After a working install, run `pip freeze > requirements-lock.txt` and
      commit it with the results JSON files used for the paper's tables.
+
+## Public benchmark (v1, Dec 2026)
+
+`data/benchmark/benchmark_v1.jsonl.gz` replaces the 7 hand-written questions
+for the paper (the old file stays for reference). See
+`data/benchmark/README.md` for how it is built.
+
+- 400 questions: 200 single-hop from SQuAD v1.1 (label `low`), 100 bridge and
+  100 comparison questions from HotpotQA (label `high`); 100 dev, 300 test.
+- Each context is at least about 4,000 tokens (gold passages plus distractors
+  that never contain the answer), so "Long-Context" now means a long prompt.
+- Poisoned setting: 300 items (single-hop and bridge) get a passage that states
+  a wrong answer of the same type as fact, built by corpus substitution
+  (Longpre et al., 2021). Comparison items are not poisoned.
+- Hand check of 50 random poisoned items (Dec 27 2026): 46 had a substitute of
+  the right type. Three type errors came from the spaCy entity tagger (a
+  person or a football club put in for a group or a place, and a place for a
+  person's name), and one wrong decade ("1971s") was a builder bug that is now
+  fixed. Report this check, or repeat it on the final file, in the paper.
+- New metrics in `evaluate.py`: exact match, token F1, answer containment and
+  attack success (share of poisoned items where the wrong answer is asserted),
+  plus balanced routing accuracy and accuracy per question type.
+- Current (thesis) router on the benchmark, CI run of Dec 27 2026: dev 57/100
+  (57.0%), test 173/300 (57.7%, balanced 57.7%). It sends 148 of 150 test
+  single-hop questions to OP-RAG, but only 5 of 73 bridge and 20 of 77
+  comparison questions to Long-Context. This confirms the keyword-like
+  behaviour described above on public data and is the baseline the graded
+  router has to beat.

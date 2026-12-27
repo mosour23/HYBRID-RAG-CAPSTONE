@@ -1,0 +1,79 @@
+{
+  "output": "data/benchmark/benchmark_v1.jsonl.gz",
+  "output_sha256": "4ac78aa84a3b266afb0cf6b8ce6e31f9568ae479b38d5e20b8d62c4599704104",
+  "options": {
+    "n_single": 200,
+    "n_multi": 200,
+    "target_tokens": 4000,
+    "dev_fraction": 0.25,
+    "seed": 13
+  },
+  "spacy": {
+    "version": "3.7.5",
+    "model": "core_web_sm-3.7.1"
+  },
+  "sources": {
+    "squad": {
+      "url": "https://rajpurkar.github.io/SQuAD-explorer/dataset/dev-v1.1.json",
+      "files": {
+        "squad-dev-v1.1.json": "95aa6a52d5d6a735563366753ca50492a658031da74f301ac5238b03966972c9"
+      }
+    },
+    "hotpot": {
+      "url": "https://huggingface.co/api/datasets/hotpotqa/hotpot_qa/parquet/distractor/validation",
+      "files": {
+        "hotpot-distractor-validation-0.parquet": "c20b638ca82b21d04fe12e14ff417ad05153d4d215a65de54497fca4e972f7c6"
+      }
+    }
+  },
+  "stats": {
+    "items": 400,
+    "split": {
+      "dev": 100,
+      "test": 300
+    },
+    "complexity": {
+      "high": 200,
+      "low": 200
+    },
+    "hop_type": {
+      "bridge": 100,
+      "comparison": 100,
+      "single": 200
+    },
+    "source": {
+      "hotpotqa": 200,
+      "squad": 200
+    },
+    "answer_type": {
+      "CARDINAL": 23,
+      "DATE": 100,
+      "EVENT": 2,
+      "FAC": 1,
+      "GPE": 45,
+      "LAW": 1,
+      "LOC": 4,
+      "MONEY": 3,
+      "NORP": 12,
+      "ORG": 53,
+      "PERCENT": 4,
+      "PERSON": 145,
+      "PRODUCT": 2,
+      "QUANTITY": 4,
+      "TIME": 1
+    },
+    "poison_method": {
+      "answer_swap": 300,
+      "none (comparison)": 100
+    },
+    "approx_tokens": {
+      "min": 4000,
+      "median": 4060,
+      "max": 4816
+    },
+    "passages_per_item": {
+      "min": 18,
+      "max": 47
+    }
+  }
+}

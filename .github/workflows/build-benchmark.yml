@@ -1,0 +1,42 @@
+name: Build benchmark
+
+# Rebuilds data/benchmark/ from the public sources whenever the builder changes
+# on a feature branch, and commits the result to that branch. The output is
+# deterministic, so a rebuild with no changes commits nothing (this doubles as
+# a reproducibility check). Runs in CI because it needs to download the source
+# datasets (about 50 MB).
+on:
+  push:
+    branches-ignore: [ main ]
+    paths:
+      - scripts/build_benchmark.py
+      - .github/workflows/build-benchmark.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.10'
+    - name: Build benchmark
+      run: |
+        pip install pyarrow click "spacy>=3.7.2,<3.8" "numpy<2" \
+          https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl
+        python scripts/build_benchmark.py
+    - name: Commit the benchmark if it changed
+      run: |
+        git add data/benchmark
+        if git diff --cached --quiet; then
+          echo "Benchmark unchanged: rebuild matches the committed file."
+        else
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "data: build benchmark_v1 from SQuAD v1.1 and HotpotQA (CI)"
+          git push
+        fi
