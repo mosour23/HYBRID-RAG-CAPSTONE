@@ -1,33 +1,58 @@
-# HYBRID-RAG-CAPSTONE
+# Dynamic Hybrid-RAG with Fuzzy Logic Routing
 
-Hybrid RAG capstone project — retrieval-augmented generation pipelines and evaluation utilities.
+Master's capstone project (MSc Artificial Intelligence, Asia Pacific University).
 
-Quick start
+Each query is scored by a spaCy-based **Query Analyzer** (semantic density and
+multi-hop requirement). A **fuzzy logic controller** (scikit-fuzzy, Mamdani)
+turns the two scores into a routing score and sends the query to one of two
+pipelines:
 
-1. Create and activate a virtual environment:
+- **OP-RAG**: FAISS retrieval over `all-MiniLM-L6-v2` embeddings, retrieved
+  chunks kept in their original corpus order, then Llama 3.1 8B on Groq.
+- **Long-Context**: the whole corpus is placed in one prompt with instructions
+  to ignore contradictory (poisoned) statements.
 
-```powershell
+See `Diagram.md` for the flow and `docs/paper-readiness.md` for known
+limitations and the plan for a publishable version.
+
+## Setup
+
+```bash
 python -m venv .venv
-& .venv\Scripts\Activate.ps1
+source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt   # includes the spaCy model and pytest
 ```
 
-2. Install dependencies:
+Create a `.env` file (it is git-ignored) with your Groq key:
 
-```powershell
-pip install -r requirements.txt
+```
+GROQ_API_KEY=your_key_here
+# optional, for cost estimates
+GROQ_INPUT_COST_PER_1M_TOKENS=
+GROQ_OUTPUT_COST_PER_1M_TOKENS=
 ```
 
-3. Run tests:
+## Run
 
-```powershell
-pytest -q
-```
+| Command | What it does | Needs API key |
+|---|---|---|
+| `pytest` | Unit tests | No |
+| `python evaluate.py --routing-only` | Router accuracy against the dataset labels | No |
+| `python evaluate.py --runs 5` | Full evaluation of OP-RAG, Long-Context and Hybrid; raw results saved to `results/` | Yes |
+| `python main.py` | Small end-to-end demo | Yes |
+| `streamlit run app.py` | Chat demo | Yes |
+| `python generate_benchmark_dataset.py` | Rebuilds `data/test_dataset.json` | No |
+| `python scripts/check_groq.py` | Checks the Groq connection | Yes |
 
-Project layout
+## Project layout
 
-- `main.py`, `backbone.py`, `test_llm.py`
-- `src/` — package modules for pipelines, analyzer, utils, and evaluation
+- `src/analyzer/` – query features (semantic density, multi-hop requirement)
+- `src/router/` – fuzzy logic controller
+- `src/pipelines/` – OP-RAG and Long-Context strategies and the factory
+- `src/evaluation/metrics.py` – KPR metric (key-point recall with poison rejection)
+- `evaluate.py` – experiment runner
+- `tests/` – unit tests, run in GitHub Actions
 
-License
+## License
 
-This project is released under the MIT License. See `LICENSE`.
+MIT. See `LICENSE`.

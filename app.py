@@ -113,23 +113,23 @@ def load_system():
     analyzer = QueryAnalyzer()
     fuzzy = FuzzyLogicController()
     rag = PipelineFactory.get_pipeline("OP-RAG")
+    corpus = []
 
     try:
+        dataset_path = "data/real_dataset.json"
+        if not os.path.exists(dataset_path):
+            dataset_path = "data/test_dataset.json"
+
+        if os.path.exists(dataset_path):
+            with open(dataset_path, "r", encoding="utf-8") as fh:
+                dataset = json.load(fh)
+            corpus = dataset.get("corpus", []) if isinstance(dataset, dict) else []
+
         index = getattr(rag, "index", None)
-        if getattr(index, "ntotal", 0) == 0:
-            dataset_path = "data/real_dataset.json"
-            if not os.path.exists(dataset_path):
-                dataset_path = "data/test_dataset.json"
-
-            if os.path.exists(dataset_path):
-                with open(dataset_path, "r", encoding="utf-8") as fh:
-                    dataset = json.load(fh)
-
-                corpus = dataset.get("corpus", []) if isinstance(dataset, dict) else []
-                if corpus:
-                    rag.ingest_documents(corpus)
-    except Exception:
-        pass
+        if corpus and getattr(index, "ntotal", 0) == 0:
+            rag.ingest_documents(corpus)
+    except Exception as exc:
+        print(f"Warning: could not preload the knowledge base: {exc}")
 
     class RouterWrapper:
         def __init__(self, analyzer, fuzzy):
@@ -142,9 +142,10 @@ def load_system():
             result = self.fuzzy.decide_route(sd, mhr)
             return result['decision'], result['score']
 
-    return RouterWrapper(analyzer, fuzzy)
+    # The Long-Context pipeline reads the whole corpus as one context string.
+    return RouterWrapper(analyzer, fuzzy), "\n".join(corpus)
 
-router = load_system()
+router, full_context = load_system()
 
 # Sidebar
 with st.sidebar:
@@ -152,8 +153,8 @@ with st.sidebar:
     st.caption("Backend Telemetry")
     st.divider()
     st.metric(label="🛤️ Active Route", value=st.session_state.metrics["route"])
-    st.metric(label="⏱️ Latency (TTFT)", value=st.session_state.metrics["ttft"])
-    st.metric(label="🧠 Density Score", value=st.session_state.metrics["complexity"])
+    st.metric(label="⏱️ Total response time", value=st.session_state.metrics["ttft"])
+    st.metric(label="🧠 Fuzzy routing score", value=st.session_state.metrics["complexity"])
 
     # RAG index info + preload
     try:
@@ -225,8 +226,8 @@ if prompt := st.chat_input("Message Hybrid-RAG..."):
             try:
                 route_decision, complexity_score = router.evaluate(prompt)
                 pipeline = PipelineFactory.get_pipeline(route_decision)
-                # pipelines implement generate(query, **kwargs) -> (text, ttft)
-                response_text, ttft_out = pipeline.generate(prompt)
+                # pipelines implement generate(query, **kwargs) -> (text, ttft, usage)
+                response_text, ttft_out, _usage = pipeline.generate(prompt, context=full_context)
             except Exception as e:
                 response_text = f"⚠️ Error processing query: {str(e)}"
                 route_decision = "Error"

@@ -3,11 +3,15 @@ import spacy
 class QueryAnalyzer:
     def __init__(self):
         # Load a lightweight spaCy model for fast English language processing
+        # Fail loudly: if the model were missing, both scores would silently be
+        # 0.0 and every query would be routed to OP-RAG.
         try:
             self.nlp = spacy.load("en_core_web_sm")
-        except OSError:
-            print("Error: Please download the model using: python -m spacy download en_core_web_sm")
-            self.nlp = None
+        except OSError as exc:
+            raise RuntimeError(
+                "spaCy model 'en_core_web_sm' is not installed. "
+                "Run: pip install -r requirements.txt"
+            ) from exc
 
     def calculate_semantic_density(self, query: str) -> float:
         """

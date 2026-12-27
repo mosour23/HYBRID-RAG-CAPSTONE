@@ -1,13 +1,18 @@
-spacy
-numpy
-scikit-fuzzy
-faiss-cpu
-sentence-transformers
-transformers
-accelerate
-langchain
-pandas
-matplotlib
-groq
-python-dotenv
-streamlit
+# Core NLP / routing
+spacy>=3.7.2,<3.8
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl
+numpy>=1.24,<2
+scikit-fuzzy>=0.4.2
+networkx
+scipy
+
+# Retrieval
+faiss-cpu>=1.7.4
+sentence-transformers>=2.2
+
+# Generation (Groq API)
+groq>=0.9
+python-dotenv>=1.0
+
+# Demo app
+streamlit>=1.30

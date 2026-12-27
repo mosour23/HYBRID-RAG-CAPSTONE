@@ -45,3 +45,6 @@ Thumbs.db
 models/
 weights/
 *.ckpt
+
+# Evaluation output
+results/

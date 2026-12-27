@@ -57,14 +57,8 @@ try {
     Write-Host "[OK] All dependencies installed!" -ForegroundColor Green
     Write-Host ""
     
-    # STEP 5: Install spaCy Language Model from URL
-    Write-Host "[STEP 5/6] Installing spaCy English language model..." -ForegroundColor Yellow
-    
-    $spacyModelUrl = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1.tar.gz"
-    
-    Write-Host "Installing from URL: $spacyModelUrl" -ForegroundColor Gray
-    python -m pip install $spacyModelUrl
-    Write-Host "[OK] spaCy language model installed!" -ForegroundColor Green
+    # STEP 5: spaCy model (now installed by requirements.txt)
+    Write-Host "[STEP 5/6] spaCy English model was installed with requirements.txt" -ForegroundColor Green
     Write-Host ""
     
     # STEP 6: Run main.py

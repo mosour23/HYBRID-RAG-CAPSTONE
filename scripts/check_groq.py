@@ -1,3 +1,4 @@
+"""Manual check that the Groq API key works. Run: python scripts/check_groq.py"""
 import os
 from dotenv import load_dotenv
 from groq import Groq

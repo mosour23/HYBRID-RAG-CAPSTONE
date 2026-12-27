@@ -54,7 +54,7 @@ class LongContextPipeline(RetrievalStrategy):
         usage_info = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         
         for chunk in response:
-            if chunk.choices[0].delta.content:
+            if chunk.choices and chunk.choices[0].delta.content:
                 if ttft is None:
                     ttft = time.time() - start_time
                 full_response += chunk.choices[0].delta.content
@@ -71,7 +71,12 @@ class LongContextPipeline(RetrievalStrategy):
         return full_response, (ttft if ttft else 0.0), usage_info
 
     def _filter_adversarial_noise(self, context: str) -> str:
-        print("Applying Adversarial Noise Filter...")
+        """Placeholder: no text is removed here.
+
+        Noise mitigation in this pipeline is prompt-based (see the system
+        prompt and ``_build_prompt``). Keep this hook if a real pre-filter is
+        added later, and report it honestly in the paper.
+        """
         return context
 
     def _build_prompt(self, query: str, context: str) -> str:

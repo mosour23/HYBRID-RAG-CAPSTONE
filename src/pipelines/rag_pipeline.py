@@ -57,6 +57,10 @@ class RAGPipeline(RetrievalStrategy):
         if self.client is None:
             return ("Error: Groq client not configured. Set GROQ_API_KEY in the environment and install python-dotenv (pip install python-dotenv).", 0.0, {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})
 
+        # TTFT is measured from the moment the query arrives, so it includes
+        # query embedding and FAISS search, not just the LLM call.
+        start_time = time.time()
+
         query_embedding = self.embedder.encode([query])
         query_embedding = np.array(query_embedding).astype('float32')
         distances, indices = self.index.search(query_embedding, top_k)
@@ -72,9 +76,7 @@ class RAGPipeline(RetrievalStrategy):
         
         print("⚡ Generating fast factual response via Llama-3 (OP-RAG enabled)...")
         prompt = f"Use ONLY the following context to answer the query briefly.\n\nContext:\n{context}\n\nQuery: {query}\nAnswer:"
-        
-        start_time = time.time()
-        
+
         response = self.client.chat.completions.create(
             model=self.llm_model,
             messages=[
@@ -90,7 +92,7 @@ class RAGPipeline(RetrievalStrategy):
         usage_info = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         
         for chunk in response:
-            if chunk.choices[0].delta.content:
+            if chunk.choices and chunk.choices[0].delta.content:
                 if ttft is None:
                     ttft = time.time() - start_time 
                 full_response += chunk.choices[0].delta.content
@@ -106,5 +108,7 @@ class RAGPipeline(RetrievalStrategy):
                 
         return full_response, (ttft if ttft else 0.0), usage_info
 
-    def generate(self, query: str, **kwargs) -> tuple[str, float, dict[str, int]]:
-        return self.retrieve_and_generate(query)
+    def generate(self, query: str, top_k: int = 2, **kwargs) -> tuple[str, float, dict[str, int]]:
+        # Extra keyword arguments (e.g. ``context`` meant for the Long-Context
+        # pipeline) are accepted and ignored so both strategies share one call.
+        return self.retrieve_and_generate(query, top_k=top_k)
