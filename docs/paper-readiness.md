@@ -119,3 +119,48 @@ for the paper (the old file stays for reference). See
   comparison questions to Long-Context. This confirms the keyword-like
   behaviour described above on public data and is the baseline the graded
   router has to beat.
+
+## Graded router (Dec 2026)
+
+The keyword multi-hop score was replaced by a graded score built from lemma,
+part-of-speech and dependency cues (comparison words, "A or B" choices,
+conjuncts joining names or clauses, embedded clauses, nested prepositional
+phrases, entities described through another entity, extra entities). The
+weights are set by hand; the membership-function breakpoints were tuned on the
+dev split by grid search and frozen in `src/router/graded_params.json`. The
+cue set was revised once after reading dev errors; the test split was run only
+after the design was frozen. Full numbers: `docs/results/router_v1.json`
+(produced by `scripts/router_experiments.py --final`).
+
+Test split (300 questions), routing accuracy (balanced accuracy is the same
+because the classes are equal in size):
+
+| Router | Accuracy | Single-hop | Bridge | Comparison |
+|---|---|---|---|---|
+| Thesis fuzzy router | 57.7% | 98.7% | 6.8% | 26.0% |
+| Question length only (threshold tuned on dev) | 71.7% | 75.3% | 86.3% | 50.6% |
+| Graded score, one threshold | 81.3% | 81.3% | 65.8% | 96.1% |
+| Graded fuzzy router, untuned breakpoints | 80.3% | 86.7% | 53.4% | 93.5% |
+| **Graded fuzzy router, tuned breakpoints** | **81.3%** | 82.0% | 64.4% | 96.1% |
+| Logistic regression on the same cues | 82.0% | 84.7% | 67.1% | 90.9% |
+| Logistic regression on the cues plus length | 83.7% | 84.7% | 74.0% | 90.9% |
+
+What this means for the paper:
+
+- The graded cues lift routing accuracy from 57.7% to 81.3% with no LLM call
+  and about 4 ms of spaCy parsing per query (the fuzzy inference itself takes
+  about 0.001 ms).
+- The fuzzy layer matches a single threshold on the graded score and is about
+  1 to 2 points below a trained logistic regression; with 300 questions these
+  gaps are probably not significant (a McNemar test on the saved predictions
+  should be added). The honest claim is "interpretable and training-free at
+  little cost in accuracy", not "fuzzy logic beats learned routers".
+- Semantic density does not separate the classes (dev means 0.13 to 0.18), so
+  the second input contributes little; say so, or replace it in a later
+  version.
+- Bridge questions phrased without explicit cues ("What empire was Aleksei Gen
+  born into?") remain the main error; they need knowledge of the entity, which
+  lexical cues cannot provide.
+- Question length alone reaches 71.7% because HotpotQA questions are longer
+  than SQuAD questions. Report it as a baseline so the reader sees how much of
+  the signal is style.
