@@ -1,4 +1,9 @@
-from query_analyzer import QueryAnalyzer
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from src.analyzer.query_analyzer import QueryAnalyzer  # noqa: E402
 
 def run_tests():
     print("Initializing Query Analyzer... Loading NLP Model...")

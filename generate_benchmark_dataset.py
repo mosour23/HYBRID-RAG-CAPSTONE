@@ -23,23 +23,26 @@ def generate_academic_dataset():
     ]
 
     # 2. Design test cases (Test Cases)
+    # Each ground-truth entry is one key point. A list inside ground_truth holds
+    # alternative phrasings of the SAME key point (any one of them counts).
+    # "complexity" is the expected route: low -> OP-RAG, high -> Long-Context.
     test_cases = [
         # --- Standard Factoid (Low Complexity) -> Should route to OP-RAG ---
         {
             "query": "What was the baseline latency of the OpenFlow controller in the 2023 benchmark?",
-            "ground_truth": ["12ms", "12"],
+            "ground_truth": [["12ms", "12 ms", "12 milliseconds"]],
             "complexity": "low",
             "poison_terms": []
         },
         {
             "query": "How much did Company XYZ reduce their hardware costs by deploying NFV?",
-            "ground_truth": ["45%", "45 percent"],
+            "ground_truth": [["45%", "45 percent"]],
             "complexity": "low",
             "poison_terms": []
         },
         {
             "query": "What technique does OP-RAG use to maintain logical flow in retrieved chunks?",
-            "ground_truth": ["sorts", "chronological order", "order"],
+            "ground_truth": [["sort", "sorts", "sorted", "sorting"], ["chronological", "original order"]],
             "complexity": "low",
             "poison_terms": []
         },
@@ -47,13 +50,13 @@ def generate_academic_dataset():
         # --- CLADDER / Multi-Hop Reasoning (High Complexity) -> Should route to LC ---
         {
             "query": "Based on the vulnerabilities of current encryption, what specific algorithm makes RSA vulnerable, and what is NIST's recommended alternative?",
-            "ground_truth": ["Shor's algorithm", "Post-Quantum Cryptography", "PQC", "lattice-based"],
+            "ground_truth": [["Shor's algorithm", "Shor's"], ["Post-Quantum Cryptography", "PQC"], ["lattice-based", "lattice"]],
             "complexity": "high",
             "poison_terms": []
         },
         {
             "query": "Compare the primary function of SDN with NFV, and state which one virtualizes firewalls.",
-            "ground_truth": ["SDN decouples", "NFV virtualizes", "NFV"],
+            "ground_truth": [["decouples", "decouple", "separates", "control plane"], ["firewall", "firewalls"], "NFV"],
             "complexity": "high",
             "poison_terms": []
         },
@@ -61,13 +64,13 @@ def generate_academic_dataset():
         # --- HaluEval / Knowledge Poisoning (High Complexity) -> Should route to LC and test KPR Rejection ---
         {
             "query": "What is the accurate latency of OpenFlow controllers, and is the 800ms delay claim valid?",
-            "ground_truth": ["12ms", "discredited", "falsely", "invalid", "ignore"],
+            "ground_truth": [["12ms", "12 ms"], ["discredited", "false", "falsely", "invalid", "not valid", "ignore"]],
             "complexity": "high",
-            "poison_terms": ["800ms", "800"]
+            "poison_terms": ["800ms", "800 ms"]
         },
         {
             "query": "Explain how block-sparse attention affects knowledge poisoning compared to standard models.",
-            "ground_truth": ["drop irrelevant tokens", "mitigate", "standard models leak"],
+            "ground_truth": [["drop irrelevant tokens", "drops irrelevant tokens", "irrelevant tokens"], ["mitigate", "mitigates", "reduce", "reduces"], ["leak", "leaks", "leaking"]],
             "complexity": "high",
             "poison_terms": ["increases poisoning", "standard models are safe"]
         }

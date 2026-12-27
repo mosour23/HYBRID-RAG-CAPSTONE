@@ -1,0 +1,93 @@
+# Paper readiness review
+
+This note records where the project stands as a basis for a research paper:
+what works, what does not, the main problems, and the changes needed before
+the results can be published.
+
+## What works
+
+- Clear modular design: analyzer, fuzzy router and two retrieval strategies
+  behind one interface (`RetrievalStrategy`) with a factory.
+- The Mamdani controller is fully specified (membership functions and five
+  rules), so the routing method can be described exactly in a paper.
+- OP-RAG keeps retrieved chunks in their original corpus order, matching the
+  order-preserving idea it is named after.
+- Token usage and Time-To-First-Token are recorded for every call.
+- No secrets in the repository history; the Groq key is read from `.env`.
+
+## Problems found in the thesis version (fixed in this branch)
+
+| Problem | Effect on results | Fix |
+|---|---|---|
+| The evaluation ran both pipelines on every query and never called the router | The hybrid system itself was never measured | `evaluate.py` now reports routing accuracy, a confusion matrix and a "Hybrid" row |
+| KPR treated alternative phrasings as separate required points and counted refuted poison terms as leaks | Correct answers scored 20–50% | Key points accept alternatives; a poison term only counts when it is asserted, not refuted |
+| OP-RAG's timer started after retrieval | RAG latency was under-reported compared with Long-Context | TTFT now starts when the query arrives; end-to-end latency is also recorded |
+| Single run per query | No variance, so differences cannot be tested | `--runs N` with mean and standard deviation; raw results saved as JSON |
+| The chat app crashed on every message after the token-usage change, and its Long-Context route had no context | Demo unusable | Fixed |
+| Tests never ran in CI; unpinned dependencies; missing spaCy model silently routed everything to OP-RAG | Results hard to reproduce | Tests in `tests/`, pinned spaCy model, loud failure if it is missing |
+
+Numbers produced by the new `evaluate.py` will differ from the thesis tables,
+because the metric and timing changed. Report the new numbers.
+
+## Main research limitations (not fixed by code changes alone)
+
+1. **The router is close to a keyword rule.** The multi-hop score can only take
+   the values 0, 0.5 and 1 (count of indicator words divided by 2, capped at
+   1). With these rules, two indicator words always give Long-Context, none
+   gives OP-RAG unless semantic density is at least about 0.72 (rare), and one
+   gives Long-Context only if density is at least about 0.29. Words are matched
+   exactly, so "compared" is not counted. The fuzzy layer therefore adds little
+   beyond a threshold rule, and a reviewer will ask why fuzzy logic is needed.
+   Measured with `python evaluate.py --routing-only` on the current dataset
+   (CI run, Dec 27 2026): routing accuracy 4/7 (57.1%). All three "low" queries
+   go to OP-RAG, but only one of the four "high" queries reaches Long-Context.
+2. **The dataset is small and hand-written.** Nine corpus passages and seven
+   queries cannot support statistical claims. `generate_benchmark_dataset.py`
+   describes them as "CLADDER & HaluEval subsets", but the items were written
+   for this project. The paper must describe them accurately.
+3. **"Long-Context" is not long.** The whole corpus is roughly 600 tokens, so
+   the experiment does not test the long-context regime the paper is about.
+4. **Both pipelines use the same model.** The comparison is between two prompting
+   strategies on Llama 3.1 8B, which should be stated plainly.
+5. **Noise filtering is prompt-only.** `_filter_adversarial_noise` does not
+   remove text; any claim about filtering must describe the prompt approach.
+6. **Fixed `top_k = 2`.** Some multi-hop questions need three passages (the RSA
+   question), so OP-RAG cannot answer them fully by design.
+7. **Latency is measured over a public API.** Network time dominates; report it
+   as such or measure with a local model.
+
+## Changes that would make the work publishable
+
+1. **Router design**
+   - Make the multi-hop score continuous: lemmatise tokens, count
+     dependency-based clauses, comparison and causal markers, and normalise by
+     query length.
+   - Compare the fuzzy router with simple baselines: always OP-RAG, always
+     Long-Context, a single threshold on the same features, and a small
+     classifier (for example logistic regression) trained on the same features.
+   - Run an ablation of the membership functions and rules.
+2. **Data**
+   - Use public benchmarks with known answers and complexity: single-hop
+     (Natural Questions) and multi-hop (HotpotQA, 2WikiMultiHopQA, MuSiQue);
+     LongBench for long inputs.
+   - Build the poisoning test with a documented method and inject a fixed
+     share of contradictory passages.
+   - Several hundred queries at least, with a held-out split for any tuning.
+3. **Metrics**
+   - Keep KPR, and add standard answer metrics (exact match and token F1),
+     routing accuracy, and cost per query.
+   - Check a sample of KPR scores by hand and report agreement.
+4. **Experimental protocol**
+   - Temperature 0, 3–5 repeated runs, mean ± SD, and a paired significance
+     test between systems.
+   - Report the accuracy/latency/cost trade-off of Hybrid against both fixed
+     pipelines; this is the paper's main claim.
+5. **Related work to position against** (check each source before citing):
+   order-preserving RAG (Yu et al., 2024, "In Defense of RAG in the Era of
+   Long-Context Language Models"); Self-Route (Li et al., 2024, "Retrieval
+   Augmented Generation or Long-Context LLMs? A Comprehensive Study and Hybrid
+   Approach"); Adaptive-RAG (Jeong et al., 2024); knowledge poisoning attacks
+   on RAG (Zou et al., PoisonedRAG).
+6. **Reproducibility**
+   - After a working install, run `pip freeze > requirements-lock.txt` and
+     commit it with the results JSON files used for the paper's tables.
