@@ -41,6 +41,12 @@ def test_wrong_answer_keeps_shape_and_differs():
     rng = random.Random(0)
     assert bb.make_wrong_answer("1999", ["1999"], [], rng) != "1999"
     assert bb.answer_shape(bb.make_wrong_answer("1999", ["1999"], [], rng)) == "year"
+    decade = bb.make_wrong_answer("the early 1960s", ["the early 1960s"], [], rng, "DATE")
+    assert decade.endswith("0s") and decade != "the early 1960s"
+    assert bb.make_wrong_answer("five", ["five"], [], rng, "CARDINAL") in bb.NUMBER_WORDS
+    assert bb.make_wrong_answer("Big Machine Records", ["Big Machine Records"],
+                                ["Columbia Records", "Microsoft Office"], rng, "ORG") == "Columbia Records"
+    assert bb.make_wrong_answer("Philadelphia Eagles", ["Philadelphia Eagles"], ["Merck & Co."], rng, "ORG") is None
     wrong = bb.make_wrong_answer("45%", ["45%"], [], rng)
     assert wrong.endswith("%") and wrong != "45%"
     wrong = bb.make_wrong_answer("Paris", ["Paris"], ["Paris", "Berlin", "big red dog"], rng)

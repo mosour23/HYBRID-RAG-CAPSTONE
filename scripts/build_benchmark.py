@@ -102,7 +102,10 @@ def _perturb_number(answer: str, answer_type: str, rng: random.Random) -> str | 
         match = YEARLIKE_RE.search(answer)
         if match:
             year = int(match.group(1))
-            new = year + rng.choice([d for d in range(-15, 16) if d != 0])
+            if answer[match.end(1):match.end(1) + 1] == "s":  # a decade such as "1960s"
+                new = year + 10 * rng.choice([-3, -2, -1, 1, 2, 3])
+            else:
+                new = year + rng.choice([d for d in range(-15, 16) if d != 0])
             return answer[:match.start(1)] + str(new) + answer[match.end(1):]
     match = NUM_RE.search(answer)
     if not match:

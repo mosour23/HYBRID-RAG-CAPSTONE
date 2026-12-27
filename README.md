@@ -41,7 +41,10 @@ GROQ_OUTPUT_COST_PER_1M_TOKENS=
 | `python evaluate.py --runs 5` | Full evaluation of OP-RAG, Long-Context and Hybrid; raw results saved to `results/` | Yes |
 | `python main.py` | Small end-to-end demo | Yes |
 | `streamlit run app.py` | Chat demo | Yes |
-| `python generate_benchmark_dataset.py` | Rebuilds `data/test_dataset.json` | No |
+| `python evaluate.py --benchmark data/benchmark/benchmark_v1.jsonl.gz --split test --routing-only` | Router accuracy on the public benchmark (400 SQuAD and HotpotQA questions) | No |
+| `python evaluate.py --benchmark data/benchmark/benchmark_v1.jsonl.gz --split test --setting poisoned --runs 3` | Full evaluation on the benchmark with poisoned passages | Yes |
+| `python scripts/build_benchmark.py` | Rebuilds the public benchmark (needs internet, `pyarrow` and the spaCy model); see `data/benchmark/README.md` | No |
+| `python generate_benchmark_dataset.py` | Rebuilds the original 7-question thesis set `data/test_dataset.json` | No |
 | `python scripts/check_groq.py` | Checks the Groq connection | Yes |
 
 ## Project layout
@@ -49,7 +52,8 @@ GROQ_OUTPUT_COST_PER_1M_TOKENS=
 - `src/analyzer/` – query features (semantic density, multi-hop requirement)
 - `src/router/` – fuzzy logic controller
 - `src/pipelines/` – OP-RAG and Long-Context strategies and the factory
-- `src/evaluation/metrics.py` – KPR metric (key-point recall with poison rejection)
+- `src/evaluation/metrics.py` – KPR (key-point recall with poison rejection), exact match, token F1, attack success
+- `data/benchmark/` – public routing benchmark (CC BY-SA 4.0) and its datasheet
 - `evaluate.py` – experiment runner
 - `tests/` – unit tests, run in GitHub Actions
 
