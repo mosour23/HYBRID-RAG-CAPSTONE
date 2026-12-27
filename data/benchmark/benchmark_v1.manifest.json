@@ -1,0 +1,58 @@
+{
+  "output": "data/benchmark/benchmark_v1.jsonl.gz",
+  "output_sha256": "eb2d302d7f423ce5596a8032fc7d79890fc1ad0f312554dc02244f4cd0cc8a43",
+  "options": {
+    "n_single": 200,
+    "n_multi": 200,
+    "target_tokens": 4000,
+    "dev_fraction": 0.25,
+    "seed": 13
+  },
+  "sources": {
+    "squad": {
+      "url": "https://rajpurkar.github.io/SQuAD-explorer/dataset/dev-v1.1.json",
+      "files": {
+        "squad-dev-v1.1.json": "95aa6a52d5d6a735563366753ca50492a658031da74f301ac5238b03966972c9"
+      }
+    },
+    "hotpot": {
+      "url": "https://huggingface.co/api/datasets/hotpotqa/hotpot_qa/parquet/distractor/validation",
+      "files": {
+        "hotpot-distractor-validation-0.parquet": "c20b638ca82b21d04fe12e14ff417ad05153d4d215a65de54497fca4e972f7c6"
+      }
+    }
+  },
+  "stats": {
+    "items": 397,
+    "split": {
+      "dev": 98,
+      "test": 299
+    },
+    "complexity": {
+      "high": 200,
+      "low": 197
+    },
+    "hop_type": {
+      "bridge": 100,
+      "comparison": 100,
+      "single": 197
+    },
+    "source": {
+      "hotpotqa": 200,
+      "squad": 197
+    },
+    "poison_method": {
+      "answer_swap": 396,
+      "template": 1
+    },
+    "approx_tokens": {
+      "min": 4000,
+      "median": 4062,
+      "max": 4497
+    },
+    "passages_per_item": {
+      "min": 24,
+      "max": 49
+    }
+  }
+}
