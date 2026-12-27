@@ -1,12 +1,16 @@
 {
   "output": "data/benchmark/benchmark_v1.jsonl.gz",
-  "output_sha256": "eb2d302d7f423ce5596a8032fc7d79890fc1ad0f312554dc02244f4cd0cc8a43",
+  "output_sha256": "227a3f8ccb40d9547ed022866dfc94cd16cb744da83fae3d2877ddb083ae8ebe",
   "options": {
     "n_single": 200,
     "n_multi": 200,
     "target_tokens": 4000,
     "dev_fraction": 0.25,
     "seed": 13
+  },
+  "spacy": {
+    "version": "3.7.5",
+    "model": "core_web_sm-3.7.1"
   },
   "sources": {
     "squad": {
@@ -23,36 +27,54 @@
     }
   },
   "stats": {
-    "items": 397,
+    "items": 399,
     "split": {
-      "dev": 98,
+      "dev": 100,
       "test": 299
     },
     "complexity": {
       "high": 200,
-      "low": 197
+      "low": 199
     },
     "hop_type": {
       "bridge": 100,
       "comparison": 100,
-      "single": 197
+      "single": 199
     },
     "source": {
       "hotpotqa": 200,
-      "squad": 197
+      "squad": 199
+    },
+    "answer_type": {
+      "CARDINAL": 29,
+      "DATE": 66,
+      "EVENT": 3,
+      "FAC": 6,
+      "GPE": 42,
+      "LAW": 5,
+      "LOC": 6,
+      "MONEY": 2,
+      "NORP": 10,
+      "ORG": 75,
+      "PERCENT": 4,
+      "PERSON": 136,
+      "PRODUCT": 2,
+      "QUANTITY": 3,
+      "TIME": 1,
+      "WORK_OF_ART": 9
     },
     "poison_method": {
-      "answer_swap": 396,
-      "template": 1
+      "answer_swap": 397,
+      "template": 2
     },
     "approx_tokens": {
       "min": 4000,
-      "median": 4062,
-      "max": 4497
+      "median": 4061,
+      "max": 4495
     },
     "passages_per_item": {
-      "min": 24,
-      "max": 49
+      "min": 20,
+      "max": 45
     }
   }
 }
