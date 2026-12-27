@@ -120,6 +120,20 @@ def _perturb_number(answer: str, answer_type: str, rng: random.Random) -> str | 
     return answer[:match.start()] + new_txt + answer[match.end():]
 
 
+NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+                "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+                "eighteen", "nineteen", "twenty"]
+# Coarse entity types where any same-type swap reads as nonsense (a food company
+# as an NFL team); for these the substitute must share the answer's last word
+# ("X Records", "University of X", "X Party").
+HEAD_MATCH_TYPES = {"ORG", "FAC", "LOC", "EVENT", "LAW", "PRODUCT", "WORK_OF_ART"}
+
+
+def _last_word(text: str) -> str:
+    words = re.findall(r"[a-z]+", text.lower())
+    return words[-1] if words else ""
+
+
 def make_wrong_answer(answer: str, aliases: list[str], pool: list[str], rng: random.Random,
                       answer_type: str | None = None) -> str | None:
     """Return a wrong answer of the same type as ``answer``.
@@ -132,11 +146,26 @@ def make_wrong_answer(answer: str, aliases: list[str], pool: list[str], rng: ran
     answer_type = answer_type or answer_shape(answer)
     if answer_type in NUMERIC_TYPES and NUM_RE.search(answer):
         return _perturb_number(answer, answer_type, rng)
+    word = answer.strip().lower()
+    if word in NUMBER_WORDS:
+        value = NUMBER_WORDS.index(word)
+        options = [v for v in range(max(1, value - 3), min(20, value + 3) + 1) if v != value]
+        new = NUMBER_WORDS[rng.choice(options)]
+        return new.capitalize() if answer.strip()[:1].isupper() else new
+    if answer_type in {"CARDINAL", "QUANTITY", "MONEY", "PERCENT", "ORDINAL"}:
+        return None  # a non-numeric amount ("dozens") has no sensible same-type swap
+    if answer_type == "NORP" and word.startswith("the "):
+        return None  # "the Conservatives" is a party, not a nationality
+
     def overlaps(p):
         return any(contains(p, a) or contains(a, p) for a in aliases)
     n_words = len(answer.split())
-    close = [p for p in pool if abs(len(p.split()) - n_words) <= 1 and not overlaps(p)]
-    candidates = close or [p for p in pool if not overlaps(p)]
+    candidates = [p for p in pool if not overlaps(p)]
+    if answer_type in HEAD_MATCH_TYPES:
+        head = _last_word(answer)
+        candidates = [p for p in candidates if head and _last_word(p) == head]
+    close = [p for p in candidates if abs(len(p.split()) - n_words) <= 1]
+    candidates = close or candidates
     return rng.choice(candidates) if candidates else None
 
 
@@ -359,46 +388,45 @@ def build(squad_items, hotpot_items, n_single, n_multi, target_tokens, dev_fract
         if x["answer_type"]:
             pool_by_type.setdefault(x["answer_type"], set()).add(x["answers"][0])
     pool_by_type = {k: sorted(v) for k, v in pool_by_type.items()}
-    singles = rng.sample(squad_items, n_single)
-    bridge = [x for x in hotpot_items if x["hop_type"] == "bridge"]
-    comparison = [x for x in hotpot_items if x["hop_type"] == "comparison"]
-    multis = rng.sample(bridge, n_multi // 2) + rng.sample(comparison, n_multi - n_multi // 2)
+    def shuffled(items):
+        items = list(items)
+        rng.shuffle(items)
+        return items
 
-    chosen_ids = {x["source_id"] for x in singles + multis}
-    pool = []
+    singles = shuffled(squad_items)
+    bridge = shuffled(x for x in hotpot_items if x["hop_type"] == "bridge")
+    comparison = shuffled(x for x in hotpot_items if x["hop_type"] == "comparison")
+    # Items are drawn in shuffled order until each quota is filled; an item is
+    # skipped when no same-type wrong answer exists for it. Passages of every
+    # item that could be drawn (3x the quota) are kept out of the distractor pool.
+    reserve = singles[:3 * n_single] + bridge[:3 * (n_multi // 2)] + comparison[:3 * n_multi]
+    reserved_ids = {x["source_id"] for x in reserve}
+    pool, seen = [], set()
     for x in squad_items + hotpot_items:
-        if x["source_id"] in chosen_ids:
+        if x["source_id"] in reserved_ids:
             continue
-        pool.extend(x["gold"])
-        pool.extend(x["own_distractors"])
-    # de-duplicate the pool, keep a stable order
-    seen, uniq = set(), []
-    for p in pool:
-        if p["text"] not in seen:
-            seen.add(p["text"])
-            uniq.append(p)
-    pool = uniq
+        for p in x["gold"] + x["own_distractors"]:
+            if p["text"] not in seen:
+                seen.add(p["text"])
+                pool.append(p)
 
-    records = []
-    for complexity, group in (("low", singles), ("high", multis)):
-        group = list(group)
-        rng.shuffle(group)
-        n_dev = int(round(len(group) * dev_fraction))
-        for k, item in enumerate(group):
+    def draw(candidates, quota, complexity, poisoned):
+        out = []
+        for item in candidates:
+            if len(out) == quota:
+                break
             ctx = assemble(item, pool, target_tokens, rng)
-            all_text = " ".join(p["text"] for p in ctx["passages"])
-            if item["hop_type"] == "comparison":
-                # The answer of a comparison question is one of the two entities named
-                # in the question, so swapping it for an unrelated entity makes no sense
-                # and "the other entity" is mentioned in any answer. These items are
-                # kept for routing and the clean setting but are not poisoned.
-                records.append(_record(item, complexity, k < n_dev, ctx, None))
+            if not poisoned:
+                out.append((item, ctx, None))
                 continue
+            all_text = " ".join(p["text"] for p in ctx["passages"])
             wrong = None
             for _ in range(20):
                 cand = make_wrong_answer(item["answers"][0], item["answers"],
                                          pool_by_type.get(item["answer_type"], []), rng, item["answer_type"])
-                if cand and not contains(all_text, cand) and not any(contains(cand, a) for a in item["answers"]):
+                if cand is None:
+                    break
+                if not contains(all_text, cand) and not any(contains(cand, a) for a in item["answers"]):
                     wrong = cand
                     break
             if wrong is None:
@@ -406,6 +434,23 @@ def build(squad_items, hotpot_items, n_single, n_multi, target_tokens, dev_fract
             poison = make_poison_passage(item["question"], item["answers"][0], wrong, item["gold_sentences"])
             poison["wrong_answer"] = wrong
             poison["insert_at"] = rng.randint(0, len(ctx["passages"]))
+            out.append((item, ctx, poison))
+        return out
+
+    # The answer of a comparison question is one of the two entities named in
+    # the question, so swapping it for an unrelated entity makes no sense and
+    # "the other entity" appears in any answer. Comparison items are kept for
+    # routing and the clean setting but are not poisoned.
+    groups = {
+        "low": draw(singles, n_single, "low", True),
+        "high": draw(bridge, n_multi // 2, "high", True)
+                + draw(comparison, n_multi - n_multi // 2, "high", False),
+    }
+    records = []
+    for complexity, drawn in groups.items():
+        rng.shuffle(drawn)
+        n_dev = int(round(len(drawn) * dev_fraction))
+        for k, (item, ctx, poison) in enumerate(drawn):
             records.append(_record(item, complexity, k < n_dev, ctx, poison))
     records.sort(key=lambda r: (r["split"], r["complexity"], r["id"]))
     return records
