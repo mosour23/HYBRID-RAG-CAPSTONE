@@ -1,7 +1,7 @@
 name: LLM evaluation
 
 # Runs OP-RAG, Long-Context and the Hybrid router on the public benchmark with
-# Llama 3.1 8B on Groq. Start it by hand: Actions tab > "LLM evaluation" >
+# a model on Groq (see the "model" input). Start it by hand: Actions tab > "LLM evaluation" >
 # "Run workflow". Needs the repository secret GROQ_API_KEY.
 # Results (JSON per run, plus a JSONL file written as cases finish) are uploaded
 # as the "llm-eval-results" artifact; the summary also appears on the run page.
@@ -22,9 +22,13 @@ on:
         type: string
         default: "1"
       limit:
-        description: "Only the first N questions (empty = all)"
+        description: "Only N questions, same mix of question types (empty = all)"
         type: string
         default: ""
+      model:
+        description: "Groq model id"
+        type: string
+        default: "openai/gpt-oss-20b"
       top_k:
         description: "Passages retrieved by OP-RAG"
         type: string
@@ -43,6 +47,7 @@ jobs:
     timeout-minutes: 350
     env:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GROQ_MODEL: ${{ inputs.model }}
     steps:
     - uses: actions/checkout@v4
     - name: Check that the Groq key is set

@@ -120,3 +120,14 @@ def test_benchmark_loader_inserts_poison():
         else:
             assert len(p["passages"]) == len(c["passages"]) + 1
             assert p["poison_terms"] == [p["wrong_answer"]]
+
+
+def test_limit_keeps_the_mix_of_question_types():
+    from collections import Counter
+
+    from evaluate import balanced_sample
+
+    cases = [{"hop_type": hop, "n": n} for hop, size in
+             (("bridge", 25), ("comparison", 25), ("single", 50)) for n in range(size)]
+    counts = Counter(case["hop_type"] for case in balanced_sample(cases, 50))
+    assert counts["single"] == 25 and abs(counts["bridge"] - counts["comparison"]) <= 1

@@ -8,7 +8,9 @@ turns the two scores into a routing score and sends the query to one of two
 pipelines:
 
 - **OP-RAG**: FAISS retrieval over `all-MiniLM-L6-v2` embeddings, retrieved
-  chunks kept in their original corpus order, then Llama 3.1 8B on Groq.
+  chunks kept in their original corpus order, then an LLM on Groq
+  (`GROQ_MODEL`, default `openai/gpt-oss-20b`; the thesis used Llama 3.1 8B,
+  which Groq retired on 16 August 2026).
 - **Long-Context**: the whole corpus is placed in one prompt with instructions
   to ignore contradictory (poisoned) statements.
 

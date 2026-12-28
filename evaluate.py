@@ -76,9 +76,25 @@ def load_benchmark(filepath: str, split: str = "test", setting: str = "clean", l
                 "wrong_answer": wrong,
                 "passages": passages,
             })
-    if limit:
-        cases = cases[:limit]
-    return cases
+    return balanced_sample(cases, limit) if limit else cases
+
+
+def balanced_sample(cases: list[dict], limit: int) -> list[dict]:
+    """Pick ``limit`` cases with the same mix of question types as ``cases``.
+
+    The benchmark file is sorted by source, so its first N questions are all
+    multi-hop. The picked cases alternate between types, so a run that stops
+    early is still mixed.
+    """
+    groups: dict[str, list[dict]] = {}
+    for case in cases:
+        groups.setdefault(case["hop_type"], []).append(case)
+    # Place the i-th case of a type at the fraction (i + 0.5) / size of the sequence.
+    ranked = [((i + 0.5) / len(group), hop, case)
+              for hop, group in groups.items() for i, case in enumerate(group)]
+    # Each type is thinned evenly, then the first `limit` of the interleaving is kept.
+    ranked.sort(key=lambda row: (row[0], row[1]))
+    return [case for _, _, case in ranked[:limit]]
 
 
 def _parse_float_env(name: str):
@@ -193,7 +209,8 @@ def print_routing_report(rows: list[dict], summary: dict):
 def _timed_generate(pipeline, query: str, **kwargs):
     start = time.perf_counter()
     answer, ttft, usage = pipeline.generate(query, **kwargs)
-    total = time.perf_counter() - start
+    # Waiting for the API's rate limit says nothing about the system's speed.
+    total = time.perf_counter() - start - getattr(pipeline, "last_wait", 0.0)
     return answer, ttft, total, usage
 
 
@@ -239,10 +256,12 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
     }
 
     if not routing_only:
+        from src.pipelines.groq_chat import DailyLimitReached
         from src.pipelines.pipeline_factory import PipelineFactory
 
         rag = PipelineFactory.get_pipeline("OP-RAG")
         lc = PipelineFactory.get_pipeline("Long-Context")
+        report["model"] = lc.model_name
         if corpus is not None:
             rag.ingest_documents(corpus)
             full_context = "\n".join(corpus)
@@ -260,7 +279,10 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
                      f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.jsonl")
         partial = open(partial_path, "a", encoding="utf-8")
         print(f"\n🚀 Running {len(test_cases)} test cases x {runs} run(s)...\n")
+        stopped = None
         for i, (test, route) in enumerate(zip(test_cases, routing_rows), 1):
+            if stopped:
+                break
             query, poison = test["query"], test.get("poison_terms") or []
             print(f"--- Test Case {i}: {query} ---")
             if corpus is None:
@@ -271,10 +293,15 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
                 alt for point in test["ground_truth"]
                 for alt in ([point] if isinstance(point, str) else point)]
             for run in range(1, runs + 1):
-                outputs = {
-                    "RAG": _timed_generate(rag, query, top_k=top_k),
-                    "LC": _timed_generate(lc, query, context=full_context),
-                }
+                try:
+                    outputs = {
+                        "RAG": _timed_generate(rag, query, top_k=top_k),
+                        "LC": _timed_generate(lc, query, context=full_context),
+                    }
+                except DailyLimitReached as error:
+                    stopped = str(error)
+                    print(f"\n⚠️ Stopped before case {i} of {len(test_cases)}: {stopped}")
+                    break
                 # The Hybrid system answers with the pipeline the router chose;
                 # its latency also pays for the routing step (spaCy + fuzzy).
                 answer, ttft, total, usage = outputs[PIPELINE_KEYS[route["decision"]]]
@@ -338,11 +365,15 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
             print("Cost estimate unavailable; set GROQ_INPUT_COST_PER_1M_TOKENS and GROQ_OUTPUT_COST_PER_1M_TOKENS.")
 
         partial.close()
+        completed = len({row["case"] for row in case_results})
+        report["completed_cases"] = completed
+        report["stopped"] = stopped
         report["summary"] = summary
         report["cases"] = case_results
         # one machine-readable line for CI logs
         print("SUMMARY_JSON " + json.dumps({"router": router_name, "split": split, "setting": setting,
-                                            "runs": runs, "top_k": top_k, "n": len(test_cases),
+                                            "runs": runs, "top_k": top_k, "n": completed,
+                                            "model": lc.model_name,
                                             "summary": summary}))
 
     os.makedirs(out_dir, exist_ok=True)
@@ -364,7 +395,7 @@ def main():
     parser.add_argument("--benchmark", help="path to the public benchmark (.jsonl or .jsonl.gz)")
     parser.add_argument("--split", default="test", choices=["dev", "test", "all"])
     parser.add_argument("--setting", default="clean", choices=["clean", "poisoned"])
-    parser.add_argument("--limit", type=int, help="only the first N benchmark items (for quick checks)")
+    parser.add_argument("--limit", type=int, help="only N benchmark items, keeping the mix of question types")
     parser.add_argument("--router", default="graded", choices=["graded", "thesis"],
                         help="graded fuzzy router (paper) or the original thesis router")
     parser.add_argument("--sleep", type=float, default=0.0,
