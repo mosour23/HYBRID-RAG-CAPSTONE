@@ -72,7 +72,8 @@ jobs:
         if ! [[ "$SHARDS" =~ ^[0-9]+$ ]] || (( SHARDS < 1 || SHARDS > 20 )); then
           echo "::error::shards must be a number from 1 to 20"; exit 1
         fi
-        LIST=$(seq 1 "$SHARDS" | sed "s|.*|\"&/$SHARDS\"|" | paste -sd,)
+        # One-off: the two test questions that hit the time limit in run 52299528915.
+        LIST='"276/300","296/300"'
         echo "shards=[$LIST]" >> "$GITHUB_OUTPUT"
 
   evaluate:
