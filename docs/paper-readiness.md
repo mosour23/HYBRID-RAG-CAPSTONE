@@ -15,7 +15,7 @@ the results can be published.
 - Token usage and Time-To-First-Token are recorded for every call.
 - No secrets in the repository history; the Groq key is read from `.env`.
 
-## Problems found in the thesis version (fixed in this branch)
+## Problems found in the thesis version (now fixed)
 
 | Problem | Effect on results | Fix |
 |---|---|---|
@@ -129,8 +129,12 @@ phrases, entities described through another entity, extra entities). The
 weights are set by hand; the membership-function breakpoints were tuned on the
 dev split by grid search and frozen in `src/router/graded_params.json`. The
 cue set was revised once after reading dev errors; the test split was run only
-after the design was frozen. Full numbers: `docs/results/router_v1.json`
-(produced by `scripts/router_experiments.py --final`).
+after the design was frozen. Full numbers:
+[`docs/results/router_v1.json`](results/router_v1.json), produced by
+`scripts/router_experiments.py --final`. The file is the original output of the
+[final CI run of 27 Dec 2026](https://github.com/mosour23/HYBRID-RAG-CAPSTONE/actions/runs/52135915337).
+A rerun on 28 Dec 2026 gave identical results except for the timings, which
+vary with the machine.
 
 Test split (300 questions), routing accuracy (balanced accuracy is the same
 because the classes are equal in size):
@@ -148,8 +152,8 @@ because the classes are equal in size):
 What this means for the paper:
 
 - The graded cues lift routing accuracy from 57.7% to 81.3% with no LLM call
-  and about 4 ms of spaCy parsing per query (the fuzzy inference itself takes
-  about 0.001 ms).
+  and about 5 to 7 ms of spaCy parsing per query, depending on the machine (the
+  fuzzy inference itself takes about 0.002 ms).
 - The fuzzy layer matches a single threshold on the graded score and is about
   1 to 2 points below a trained logistic regression; with 300 questions these
   gaps are probably not significant (a McNemar test on the saved predictions

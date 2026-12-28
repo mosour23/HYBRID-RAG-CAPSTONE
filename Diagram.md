@@ -1,3 +1,9 @@
+# System flow
+
+The path of one question through the system. The controller gives a score from
+0 to 100: up to 50 goes to OP-RAG, above 50 goes to Long-Context.
+
+```mermaid
 flowchart TD
     Q([User Query]) --> QA[Query Analyzer]
     
@@ -29,4 +35,4 @@ flowchart TD
     
     R3 --> OUT([Final Response])
     L3 --> OUT
-    
+```
