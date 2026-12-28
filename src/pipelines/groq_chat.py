@@ -36,7 +36,8 @@ def model_name() -> str:
 
 def make_client(groq_class, api_key: str):
     # Retries are handled in stream_chat, so the SDK must not add hidden ones.
-    return groq_class(api_key=api_key, max_retries=0)
+    # GROQ_BASE_URL (read by the SDK) can point to a local server with the same API.
+    return groq_class(api_key=api_key, max_retries=0, timeout=float(os.getenv("GROQ_TIMEOUT", "120")))
 
 
 def _retry_delay(error, attempt: int) -> float:
@@ -55,6 +56,9 @@ def stream_chat(client, model: str, messages: list[dict]) -> ChatResult:
         # These models reason before they answer; "low" is the closest to the
         # thesis model, which did not.
         options["reasoning_effort"] = os.getenv("GROQ_REASONING_EFFORT") or "low"
+    if os.getenv("LOCAL_LLM"):
+        # llama.cpp reports token counts only when asked; Groq always does (x_groq).
+        options["extra_body"] = {"stream_options": {"include_usage": True}}
 
     first_start = time.perf_counter()
     for attempt in range(max_retries + 1):
@@ -70,7 +74,8 @@ def stream_chat(client, model: str, messages: list[dict]) -> ChatResult:
                     if ttft is None:
                         ttft = time.perf_counter() - start
                     text += chunk.choices[0].delta.content
-                reported = getattr(getattr(chunk, "x_groq", None), "usage", None)
+                reported = (getattr(getattr(chunk, "x_groq", None), "usage", None)
+                            or getattr(chunk, "usage", None))
                 if reported is not None:
                     usage = {key: getattr(reported, key) for key in usage}
             return ChatResult(text, ttft or 0.0, usage, start - first_start)

@@ -216,7 +216,8 @@ def _timed_generate(pipeline, query: str, **kwargs):
 
 def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool, out_dir: str,
                    benchmark: str | None = None, split: str = "test", setting: str = "clean",
-                   limit: int | None = None, router_name: str = "graded", sleep: float = 0.0):
+                   limit: int | None = None, router_name: str = "graded", sleep: float = 0.0,
+                   shard: str | None = None):
     from src.analyzer.query_analyzer import QueryAnalyzer
     from src.router.fuzzy_controller import FuzzyLogicController
 
@@ -226,6 +227,9 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
 
     if benchmark:
         test_cases = load_benchmark(benchmark, split, setting, limit)
+        if shard:
+            part, parts = (int(x) for x in shard.split("/"))
+            test_cases = test_cases[part - 1::parts]
         corpus = None  # every benchmark item brings its own passages
         dataset_path = benchmark
         print(f"Benchmark {benchmark}: split={split}, setting={setting}, {len(test_cases)} items")
@@ -326,6 +330,7 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
                             systems[name][metric].append(value)
                     _accumulate_usage(systems[name]["usage"], usage)
                     row = {"case": i, "id": test.get("id"), "run": run, "system": name,
+                           "setting": setting if benchmark else "thesis", "model": lc.model_name,
                            "hop_type": test.get("hop_type"), "route": route["decision"],
                            "expected_route": route["expected"], "answer": answer,
                            "ttft": ttft, "latency": total, "usage": usage, **scores}
@@ -400,10 +405,11 @@ def main():
                         help="graded fuzzy router (paper) or the original thesis router")
     parser.add_argument("--sleep", type=float, default=0.0,
                         help="seconds to wait after each query (to stay under API rate limits)")
+    parser.add_argument("--shard", help="I/N: run only part I of N, for parallel jobs (benchmark only)")
     args = parser.parse_args()
     run_evaluation(args.dataset, max(1, args.runs), args.top_k, args.routing_only, args.out_dir,
                    benchmark=args.benchmark, split=args.split, setting=args.setting, limit=args.limit,
-                   router_name=args.router, sleep=args.sleep)
+                   router_name=args.router, sleep=args.sleep, shard=args.shard)
 
 
 if __name__ == "__main__":
