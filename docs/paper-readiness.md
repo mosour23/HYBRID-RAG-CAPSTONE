@@ -15,7 +15,7 @@ the results can be published.
 - Token usage and Time-To-First-Token are recorded for every call.
 - No secrets in the repository history; the Groq key is read from `.env`.
 
-## Problems found in the thesis version (fixed in this branch)
+## Problems found in the thesis version (now fixed)
 
 | Problem | Effect on results | Fix |
 |---|---|---|
@@ -42,9 +42,10 @@ because the metric and timing changed. Report the new numbers.
    (CI run, Dec 27 2026): routing accuracy 4/7 (57.1%). All three "low" queries
    go to OP-RAG, but only one of the four "high" queries reaches Long-Context.
 2. **The dataset is small and hand-written.** Nine corpus passages and seven
-   queries cannot support statistical claims. `generate_benchmark_dataset.py`
-   describes them as "CLADDER & HaluEval subsets", but the items were written
-   for this project. The paper must describe them accurately.
+   queries cannot support statistical claims. The items were written for this
+   project. `generate_benchmark_dataset.py` used to describe them as "CLADDER &
+   HaluEval subsets"; that label was wrong and was corrected on 28 Dec 2026.
+   The paper must describe them accurately.
 3. **"Long-Context" is not long.** The whole corpus is roughly 600 tokens, so
    the experiment does not test the long-context regime the paper is about.
 4. **Both pipelines use the same model.** The comparison is between two prompting
@@ -129,8 +130,12 @@ phrases, entities described through another entity, extra entities). The
 weights are set by hand; the membership-function breakpoints were tuned on the
 dev split by grid search and frozen in `src/router/graded_params.json`. The
 cue set was revised once after reading dev errors; the test split was run only
-after the design was frozen. Full numbers: `docs/results/router_v1.json`
-(produced by `scripts/router_experiments.py --final`).
+after the design was frozen. Full numbers:
+[`docs/results/router_v1.json`](results/router_v1.json), produced by
+`scripts/router_experiments.py --final`. The file is the original output of the
+[CI run of 27 Dec 2026](https://github.com/mosour23/HYBRID-RAG-CAPSTONE/actions/runs/52135585574).
+A rerun on 28 Dec 2026 gave identical results except for the timings, which
+vary with the machine (parsing took 3.4 to 6.6 ms per query across CI runs).
 
 Test split (300 questions), routing accuracy (balanced accuracy is the same
 because the classes are equal in size):

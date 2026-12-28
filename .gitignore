@@ -46,8 +46,9 @@ models/
 weights/
 *.ckpt
 
-# Evaluation output
+# Evaluation output (final results used in the paper, in docs/results/, are kept)
 results/
+!docs/results/
 
 # Raw source datasets for the benchmark builder
 data/raw/
