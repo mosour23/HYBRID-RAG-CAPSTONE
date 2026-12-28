@@ -41,9 +41,12 @@ the public benchmark:
 
 The graded fuzzy router is readable and its cue weights are set by hand; only
 its breakpoints were tuned, on the 100 development questions. It is not more
-accurate than a single threshold. All routers and the settings used are in
-[`docs/results/router_v1.json`](docs/results/router_v1.json). These numbers
-cover routing only, not the quality of the answers.
+accurate than a single threshold. The results of all routers and the tuned
+thresholds and breakpoints are in
+[`docs/results/router_v1.json`](docs/results/router_v1.json). The file does not
+hold the full logistic regression models; `scripts/router_experiments.py` refits
+them from the development questions. These numbers cover routing only, not the
+quality of the answers.
 
 ## Setup
 
