@@ -15,9 +15,11 @@ except Exception:
     Groq = None
     print("Warning: groq package not installed; Groq client will be disabled.")
 from src.pipelines.base_strategy import RetrievalStrategy
+from src.pipelines.groq_chat import make_client, model_name, stream_chat
 
 class RAGPipeline(RetrievalStrategy): 
-    def __init__(self, embedding_model: str = 'all-MiniLM-L6-v2', llm_model: str = "llama-3.1-8b-instant"):
+    def __init__(self, embedding_model: str = 'all-MiniLM-L6-v2', llm_model: str | None = None):
+        self.last_wait = 0.0  # rate-limit waiting in the last call, not part of latency
         print(f"Loading Embedding Model ({embedding_model})...")
         self.embedder = SentenceTransformer(embedding_model)
         
@@ -38,10 +40,8 @@ class RAGPipeline(RetrievalStrategy):
             print("Warning: GROQ_API_KEY not found or groq unavailable; Groq client disabled.")
             self.client = None
         else:
-            # The SDK retries rate-limit (429) and server errors with backoff; long
-            # benchmark runs on a free tier need more retries than the default.
-            self.client = Groq(api_key=api_key, max_retries=int(os.getenv("GROQ_MAX_RETRIES", "8")))
-        self.llm_model = llm_model
+            self.client = make_client(Groq, api_key)
+        self.llm_model = llm_model or model_name()
 
     def reset(self):
         """Empty the index, e.g. before loading the passages of the next benchmark item."""
@@ -81,39 +81,16 @@ class RAGPipeline(RetrievalStrategy):
                 
         context = "\n".join([f"- {doc}" for doc in retrieved_docs])
         
-        print("⚡ Generating fast factual response via Llama-3 (OP-RAG enabled)...")
+        print("⚡ Generating fast factual response with the LLM (OP-RAG enabled)...")
         prompt = f"Use ONLY the following context to answer the query briefly.\n\nContext:\n{context}\n\nQuery: {query}\nAnswer:"
 
-        response = self.client.chat.completions.create(
-            model=self.llm_model,
-            messages=[
-                {"role": "system", "content": "You are a fast, factual assistant. Answer strictly based on the provided context in 1 or 2 clear sentences."},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0.0,  # deterministic decoding for the paper runs
-            stream=True 
-        )
-        
-        ttft = None
-        full_response = ""
-        usage_info = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-        
-        for chunk in response:
-            if chunk.choices and chunk.choices[0].delta.content:
-                if ttft is None:
-                    ttft = time.time() - start_time 
-                full_response += chunk.choices[0].delta.content
-
-            if hasattr(chunk, "x_groq") and chunk.x_groq is not None:
-                usage = getattr(chunk.x_groq, "usage", None)
-                if usage is not None:
-                    usage_info = {
-                        "prompt_tokens": usage.prompt_tokens,
-                        "completion_tokens": usage.completion_tokens,
-                        "total_tokens": usage.total_tokens,
-                    }
-                
-        return full_response, (ttft if ttft else 0.0), usage_info
+        retrieval_time = time.time() - start_time
+        result = stream_chat(self.client, self.llm_model, [
+            {"role": "system", "content": "You are a fast, factual assistant. Answer strictly based on the provided context in 1 or 2 clear sentences."},
+            {"role": "user", "content": prompt}
+        ])
+        self.last_wait = result.waited
+        return result.text, retrieval_time + result.ttft, result.usage
 
     def generate(self, query: str, top_k: int = 2, **kwargs) -> tuple[str, float, dict[str, int]]:
         # Extra keyword arguments (e.g. ``context`` meant for the Long-Context

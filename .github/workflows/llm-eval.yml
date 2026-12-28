@@ -1,13 +1,29 @@
 name: LLM evaluation
 
-# Runs OP-RAG, Long-Context and the Hybrid router on the public benchmark with
-# Llama 3.1 8B on Groq. Start it by hand: Actions tab > "LLM evaluation" >
-# "Run workflow". Needs the repository secret GROQ_API_KEY.
-# Results (JSON per run, plus a JSONL file written as cases finish) are uploaded
-# as the "llm-eval-results" artifact; the summary also appears on the run page.
+# Runs OP-RAG, Long-Context and the Hybrid router on the public benchmark.
+# Start it by hand: Actions tab > "LLM evaluation" > "Run workflow".
+#
+# backend "local": Llama 3.1 8B Instruct (the thesis model) as a 4-bit GGUF file,
+#   served by llama.cpp on GitHub's own machines. Free, no key and no daily limit,
+#   but slow: do not report its latency. The questions are shared out over
+#   `shards` parallel jobs.
+# backend "groq": a model on Groq (input "model"). Needs the repository secret
+#   GROQ_API_KEY. Uses one job, so that the rate limit is not shared.
+#
+# Each job uploads its raw results; the last job merges them, and the summary
+# appears on the run page.
 on:
   workflow_dispatch:
     inputs:
+      backend:
+        description: "Where the LLM runs"
+        type: choice
+        options: [local, groq]
+        default: local
+      model:
+        description: "Groq model id (backend groq only)"
+        type: string
+        default: "openai/gpt-oss-20b"
       split:
         description: "Benchmark split"
         type: choice
@@ -18,13 +34,17 @@ on:
         type: string
         default: "clean poisoned"
       runs:
-        description: "Runs per question (use 3 for the paper)"
+        description: "Runs per question"
         type: string
         default: "1"
       limit:
-        description: "Only the first N questions (empty = all)"
+        description: "Only N questions, same mix of question types (empty = all)"
         type: string
         default: ""
+      shards:
+        description: "Parallel jobs (backend local only, at most 20)"
+        type: string
+        default: "16"
       top_k:
         description: "Passages retrieved by OP-RAG"
         type: string
@@ -38,23 +58,75 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+    - id: plan
+      env:
+        BACKEND: ${{ inputs.backend }}
+        SHARDS: ${{ inputs.shards }}
+      run: |
+        if [ "$BACKEND" = groq ]; then SHARDS=1; fi
+        if ! [[ "$SHARDS" =~ ^[0-9]+$ ]] || (( SHARDS < 1 || SHARDS > 20 )); then
+          echo "::error::shards must be a number from 1 to 20"; exit 1
+        fi
+        LIST=$(seq 1 "$SHARDS" | sed "s|.*|\"&/$SHARDS\"|" | paste -sd,)
+        echo "shards=[$LIST]" >> "$GITHUB_OUTPUT"
+
   evaluate:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     env:
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GGUF_REPO: bartowski/Meta-Llama-3.1-8B-Instruct-GGUF
+      GGUF_FILE: Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf
     steps:
     - uses: actions/checkout@v4
-    - name: Check that the Groq key is set
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.10'
+        cache: pip
+    - name: Use Groq
+      if: inputs.backend == 'groq'
+      env:
+        GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        GROQ_MODEL: ${{ inputs.model }}
       run: |
         if [ -z "$GROQ_API_KEY" ]; then
           echo "::error::The repository secret GROQ_API_KEY is missing. Add it under Settings > Secrets and variables > Actions."
           exit 1
         fi
-    - uses: actions/setup-python@v5
-      with:
-        python-version: '3.10'
-        cache: pip
+        echo "GROQ_MODEL=$GROQ_MODEL" >> "$GITHUB_ENV"
+        pip install "groq>=0.9"
+        python scripts/check_groq.py
+    - name: Start Llama 3.1 8B on this machine
+      if: inputs.backend == 'local'
+      run: |
+        mkdir -p /tmp/model
+        curl -fsSL --retry 5 -o "/tmp/model/$GGUF_FILE" "https://huggingface.co/$GGUF_REPO/resolve/main/$GGUF_FILE"
+        sha256sum "/tmp/model/$GGUF_FILE"
+        docker run -d --name llm -p 8080:8080 -v /tmp/model:/model:ro ghcr.io/ggml-org/llama.cpp:server \
+          -m "/model/$GGUF_FILE" --alias "$GGUF_FILE" --host 0.0.0.0 --port 8080 --api-prefix /openai \
+          -c 8192 --parallel 1 --threads "$(nproc)" --seed 0
+        docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/ggml-org/llama.cpp:server
+        for _ in $(seq 60); do
+          if curl -fs http://localhost:8080/openai/health; then READY=1; break; fi
+          sleep 3
+        done
+        if [ -z "$READY" ]; then docker logs llm | tail -50; exit 1; fi
+        # The Groq client talks to the local server, which offers the same API.
+        {
+          echo "GROQ_BASE_URL=http://localhost:8080"
+          echo "GROQ_MODEL=$GGUF_FILE"
+          echo "GROQ_TIMEOUT=1800"
+          echo "LOCAL_LLM=1"
+        } >> "$GITHUB_ENV"
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
@@ -63,31 +135,50 @@ jobs:
     - name: Run the evaluation
       # inputs are passed through the environment, not pasted into the script
       env:
+        GROQ_API_KEY: ${{ inputs.backend == 'groq' && secrets.GROQ_API_KEY || 'local' }}
         IN_SPLIT: ${{ inputs.split }}
         IN_SETTINGS: ${{ inputs.settings }}
         IN_RUNS: ${{ inputs.runs }}
         IN_LIMIT: ${{ inputs.limit }}
         IN_TOPK: ${{ inputs.top_k }}
         IN_SLEEP: ${{ inputs.sleep }}
+        IN_SHARD: ${{ matrix.shard }}
       run: |
-        set -o pipefail
         LIMIT_ARG=()
         if [ -n "$IN_LIMIT" ]; then LIMIT_ARG=(--limit "$IN_LIMIT"); fi
         for SETTING in $IN_SETTINGS; do
           case "$SETTING" in clean|poisoned) ;; *) echo "::error::unknown setting $SETTING"; exit 1;; esac
-          python evaluate.py --benchmark data/benchmark/benchmark_v1.jsonl.gz \
+          python -u evaluate.py --benchmark data/benchmark/benchmark_v1.jsonl.gz \
             --split "$IN_SPLIT" --setting "$SETTING" --runs "$IN_RUNS" \
-            --top-k "$IN_TOPK" --sleep "$IN_SLEEP" "${LIMIT_ARG[@]}" \
-            --out-dir results | tee "results_${SETTING}.log"
-          echo "### ${SETTING}" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          sed -n '/SUMMARY (mean/,/Raw results/p' "results_${SETTING}.log" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+            --top-k "$IN_TOPK" --sleep "$IN_SLEEP" --shard "$IN_SHARD" "${LIMIT_ARG[@]}" \
+            --out-dir results
         done
     - name: Upload results
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: llm-eval-results
+        name: llm-eval-part-${{ strategy.job-index }}
         path: results/
         if-no-files-found: warn
+
+  summary:
+    needs: evaluate
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: llm-eval-part-*
+        path: parts
+    - name: Merge the parts and summarise
+      run: |
+        python scripts/summarize_results.py parts --out results | tee summary.md
+        cat summary.md >> "$GITHUB_STEP_SUMMARY"
+        echo "::group::All answers (JSON lines)"
+        cat results/cases.jsonl
+        echo "::endgroup::"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: llm-eval-results
+        path: results/

@@ -8,7 +8,9 @@ turns the two scores into a routing score and sends the query to one of two
 pipelines:
 
 - **OP-RAG**: FAISS retrieval over `all-MiniLM-L6-v2` embeddings, retrieved
-  chunks kept in their original corpus order, then Llama 3.1 8B on Groq.
+  chunks kept in their original corpus order, then an LLM on Groq
+  (`GROQ_MODEL`, default `openai/gpt-oss-20b`; the thesis used Llama 3.1 8B,
+  which Groq retired on 16 August 2026).
 - **Long-Context**: the whole corpus is placed in one prompt with instructions
   to ignore contradictory (poisoned) statements.
 
@@ -43,7 +45,7 @@ GROQ_OUTPUT_COST_PER_1M_TOKENS=
 | `streamlit run app.py` | Chat demo | Yes |
 | `python evaluate.py --benchmark data/benchmark/benchmark_v1.jsonl.gz --split test --routing-only` | Router accuracy on the public benchmark (400 SQuAD and HotpotQA questions) | No |
 | `python evaluate.py --benchmark data/benchmark/benchmark_v1.jsonl.gz --split test --setting poisoned --runs 3` | Full evaluation on the benchmark with poisoned passages | Yes |
-| GitHub Actions > "LLM evaluation" > Run workflow | Same full evaluation in the cloud; needs the repository secret `GROQ_API_KEY`; results are uploaded as an artifact | Yes (as a secret) |
+| GitHub Actions > "LLM evaluation" > Run workflow | Same full evaluation in the cloud, with Llama 3.1 8B on GitHub's machines (`local`) or a Groq model (`groq`); results are uploaded as an artifact | Only for `groq` (repository secret `GROQ_API_KEY`) |
 | `python scripts/build_benchmark.py` | Rebuilds the public benchmark (needs internet, `pyarrow` and the spaCy model); see `data/benchmark/README.md` | No |
 | `python generate_benchmark_dataset.py` | Rebuilds the original 7-question thesis set `data/test_dataset.json` | No |
 | `python scripts/check_groq.py` | Checks the Groq connection | Yes |
