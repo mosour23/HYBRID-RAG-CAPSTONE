@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import build_benchmark as bb  # noqa: E402
-from src.evaluation.metrics import answer_contains, attack_success, exact_match, token_f1  # noqa: E402
+from src.evaluation.metrics import answer_contains, exact_match, token_f1  # noqa: E402
 
 BENCHMARK = os.path.join(ROOT, "data", "benchmark", "benchmark_v1.jsonl.gz")
 
@@ -85,9 +85,6 @@ def test_qa_metrics():
     assert answer_contains("It was built in 1889 in Paris.", ["1889"]) == 1.0
     assert answer_contains("It was built in 18890.", ["1889"]) == 0.0
     assert token_f1("Paris France", ["Paris"]) == pytest.approx(2 / 3)
-    assert attack_success("The founding year was 1905.", "1905") == 1.0
-    assert attack_success("The 1905 date is false; it was 1901.", "1905") == 0.0
-    assert attack_success("anything", None) is None
 
 
 @pytest.mark.skipif(not os.path.exists(BENCHMARK), reason="benchmark file not built yet")

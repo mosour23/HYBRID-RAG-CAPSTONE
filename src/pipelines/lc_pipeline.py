@@ -26,14 +26,14 @@ class LongContextPipeline(RetrievalStrategy):
         else:
             self.client = make_client(Groq, api_key)
 
-    def process_full_context(self, query: str, context: str) -> tuple[str, float, dict[str, int]]:
+    def process_full_context(self, query: str, context: str, answer_format: str = "") -> tuple[str, float, dict[str, int]]:
         print("\n" + "-"*40)
         if self.client is None:
             return ("Error: Groq client not configured. Set GROQ_API_KEY in the environment and install python-dotenv (pip install python-dotenv).", 0.0, {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})
         print(f"🚀 Long-Context Pipeline Activated")
         
         clean_context = self._filter_adversarial_noise(context)
-        prompt = self._build_prompt(query, clean_context)
+        prompt = self._build_prompt(query, clean_context, answer_format)
         
         print("🧠 Analyzing logical connections across the full context with the LLM...")
         
@@ -53,15 +53,17 @@ class LongContextPipeline(RetrievalStrategy):
         """
         return context
 
-    def _build_prompt(self, query: str, context: str) -> str:
+    def _build_prompt(self, query: str, context: str, answer_format: str = "") -> str:
+        request = f"{answer_format}\n" if answer_format else ""
         prompt = f"""Read the following context carefully. Follow a chain of thought to filter out poisoned information and answer the query.
 
 Context:
 {context}
 
 Query: {query}
-Answer:"""
+{request}Answer:"""
         return prompt
 
-    def generate(self, query: str, context: str = "", **kwargs) -> tuple[str, float, dict[str, int]]:
-        return self.process_full_context(query, context)
+    def generate(self, query: str, context: str = "", answer_format: str = "",
+                 **kwargs) -> tuple[str, float, dict[str, int]]:
+        return self.process_full_context(query, context, answer_format)

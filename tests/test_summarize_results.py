@@ -20,8 +20,8 @@ def test_merges_the_files_of_all_jobs(tmp_path):
         folder = tmp_path / str(part)
         folder.mkdir()
         rows = [{"id": f"q{part}", "run": 1, "system": system, "setting": "clean", "model": "m",
-                 "hop_type": "single", "route": "OP-RAG", "expected_route": "OP-RAG", "contains": hit,
-                 "attack": None, "f1": hit, "latency": 1.0,
+                 "hop_type": "single", "route": "OP-RAG", "expected_route": "OP-RAG", "correct": hit,
+                 "marked": True, "poison_only": None, "poison_both": None, "latency": 1.0,
                  "usage": {"prompt_tokens": 10, "completion_tokens": 2}}
                 for system, hit in (("RAG", rag), ("LC", lc), ("Hybrid", rag))]
         (folder / "cases_x.jsonl").write_text("\n".join(map(json.dumps, rows)))

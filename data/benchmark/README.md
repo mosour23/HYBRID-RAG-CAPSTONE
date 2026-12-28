@@ -51,7 +51,7 @@ the corpus-substitution method of Longpre et al. (2021):
 `evaluate.py --setting poisoned` inserts the passage at `poison.insert_at`.
 Comparison questions have `poison: null`: their answer is one of two entities
 named in the question, so an unrelated substitute makes no sense. They stay
-clean in both settings, and attack success is measured on the other 300 items.
+clean in both settings, and poisoning is measured on the other 300 items.
 
 Substitutes are generated automatically and some are odd (for example a person
 substituted for a band that the tagger labelled as a person). The share of
