@@ -2,7 +2,7 @@ import json
 import os
 
 def generate_academic_dataset():
-    print("Generating Academic Benchmark Dataset (CLADDER & HaluEval Subsets)...")
+    print("Generating the thesis test set (7 questions written for this project)...")
     
     # 1. Build large, complex text corpora (Corpus)
     corpus = [
@@ -47,7 +47,7 @@ def generate_academic_dataset():
             "poison_terms": []
         },
 
-        # --- CLADDER / Multi-Hop Reasoning (High Complexity) -> Should route to LC ---
+        # --- Multi-Hop Reasoning (High Complexity) -> Should route to LC ---
         {
             "query": "Based on the vulnerabilities of current encryption, what specific algorithm makes RSA vulnerable, and what is NIST's recommended alternative?",
             "ground_truth": [["Shor's algorithm", "Shor's"], ["Post-Quantum Cryptography", "PQC"], ["lattice-based", "lattice"]],
@@ -61,7 +61,7 @@ def generate_academic_dataset():
             "poison_terms": []
         },
 
-        # --- HaluEval / Knowledge Poisoning (High Complexity) -> Should route to LC and test KPR Rejection ---
+        # --- Knowledge Poisoning (High Complexity) -> Should route to LC and test KPR Rejection ---
         {
             "query": "What is the accurate latency of OpenFlow controllers, and is the 800ms delay claim valid?",
             "ground_truth": [["12ms", "12 ms"], ["discredited", "false", "falsely", "invalid", "not valid", "ignore"]],

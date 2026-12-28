@@ -42,9 +42,10 @@ because the metric and timing changed. Report the new numbers.
    (CI run, Dec 27 2026): routing accuracy 4/7 (57.1%). All three "low" queries
    go to OP-RAG, but only one of the four "high" queries reaches Long-Context.
 2. **The dataset is small and hand-written.** Nine corpus passages and seven
-   queries cannot support statistical claims. `generate_benchmark_dataset.py`
-   describes them as "CLADDER & HaluEval subsets", but the items were written
-   for this project. The paper must describe them accurately.
+   queries cannot support statistical claims. The items were written for this
+   project. `generate_benchmark_dataset.py` used to describe them as "CLADDER &
+   HaluEval subsets"; that label was wrong and was corrected on 28 Dec 2026.
+   The paper must describe them accurately.
 3. **"Long-Context" is not long.** The whole corpus is roughly 600 tokens, so
    the experiment does not test the long-context regime the paper is about.
 4. **Both pipelines use the same model.** The comparison is between two prompting
