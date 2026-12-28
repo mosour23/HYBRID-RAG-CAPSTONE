@@ -115,9 +115,9 @@
         }
       ],
       "timing": {
-        "feature_extraction_ms_mean": 6.579854539999701,
-        "thesis_controller_ms_mean": 0.9095879100003401,
-        "graded_controller_ms_mean": 0.0025772400000079188
+        "feature_extraction_ms_mean": 3.859252919999534,
+        "thesis_controller_ms_mean": 0.6659553599998702,
+        "graded_controller_ms_mean": 0.002107010000003129
       },
       "graded_fuzzy_errors": [
         {
@@ -304,9 +304,9 @@
         }
       ],
       "timing": {
-        "feature_extraction_ms_mean": 6.5701660633331,
-        "thesis_controller_ms_mean": 0.3137670800002705,
-        "graded_controller_ms_mean": 0.0014637066666504477
+        "feature_extraction_ms_mean": 3.923782883333402,
+        "thesis_controller_ms_mean": 0.2312506133332685,
+        "graded_controller_ms_mean": 0.0010214100000164685
       },
       "graded_fuzzy_errors": [
         {

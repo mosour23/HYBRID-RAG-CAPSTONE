@@ -132,9 +132,9 @@ cue set was revised once after reading dev errors; the test split was run only
 after the design was frozen. Full numbers:
 [`docs/results/router_v1.json`](results/router_v1.json), produced by
 `scripts/router_experiments.py --final`. The file is the original output of the
-[final CI run of 27 Dec 2026](https://github.com/mosour23/HYBRID-RAG-CAPSTONE/actions/runs/52135915337).
+[CI run of 27 Dec 2026](https://github.com/mosour23/HYBRID-RAG-CAPSTONE/actions/runs/52135585574).
 A rerun on 28 Dec 2026 gave identical results except for the timings, which
-vary with the machine.
+vary with the machine (parsing took 3.4 to 6.6 ms per query across CI runs).
 
 Test split (300 questions), routing accuracy (balanced accuracy is the same
 because the classes are equal in size):
@@ -152,8 +152,8 @@ because the classes are equal in size):
 What this means for the paper:
 
 - The graded cues lift routing accuracy from 57.7% to 81.3% with no LLM call
-  and about 5 to 7 ms of spaCy parsing per query, depending on the machine (the
-  fuzzy inference itself takes about 0.002 ms).
+  and about 4 ms of spaCy parsing per query (the fuzzy inference itself takes
+  about 0.001 ms).
 - The fuzzy layer matches a single threshold on the graded score and is about
   1 to 2 points below a trained logistic regression; with 300 questions these
   gaps are probably not significant (a McNemar test on the saved predictions
