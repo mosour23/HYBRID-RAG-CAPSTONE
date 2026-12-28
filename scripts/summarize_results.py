@@ -54,24 +54,26 @@ def report(rows: list[dict]) -> str:
         questions = len({r["id"] for r in part})
         models = ", ".join(sorted({r["model"] for r in part}))
         out += [f"### {setting}: {questions} questions, model {models}", "",
-                "| System | Correct answer present | Wrong (poison) answer asserted | Token F1 | "
-                "Tokens in / out per question | Mean latency |", "|---|---|---|---|---|---|"]
+                "| System | Correct | Gave only the poisoned answer | Gave both as true | "
+                "Marked final answer | "
+                "Tokens in / out per question | Mean latency |", "|---|---|---|---|---|---|---|"]
         for system, label in SYSTEMS.items():
             data = by_system[system]
             mean = lambda f: statistics.fmean(f(r) for r in data)
-            out.append(f"| {label} | {share(data, 'contains')} | {share(data, 'attack')} | "
-                       f"{mean(lambda r: r['f1']):.3f} | {mean(lambda r: r['usage']['prompt_tokens']):.0f} / "
+            out.append(f"| {label} | {share(data, 'correct')} | {share(data, 'poison_only')} | "
+                       f"{share(data, 'poison_both')} | {sum(r['marked'] for r in data)}/{len(data)} | "
+                       f"{mean(lambda r: r['usage']['prompt_tokens']):.0f} / "
                        f"{mean(lambda r: r['usage']['completion_tokens']):.0f} | "
                        f"{mean(lambda r: r['latency']):.1f}s |")
         out += ["", "| Question type | " + " | ".join(SYSTEMS.values()) + " | Routed as labelled |",
                 "|---|---|---|---|---|"]
         for hop in sorted({r["hop_type"] for r in part}):
-            cells = [share([r for r in by_system[s] if r["hop_type"] == hop], "contains") for s in SYSTEMS]
+            cells = [share([r for r in by_system[s] if r["hop_type"] == hop], "correct") for s in SYSTEMS]
             routed = [r["route"] == r["expected_route"] for r in by_system["Hybrid"] if r["hop_type"] == hop]
             out.append(f"| {hop} | " + " | ".join(cells) + f" | {sum(routed)}/{len(routed)} |")
         out.append("")
         for a, b in (("RAG", "LC"), ("Hybrid", "RAG"), ("Hybrid", "LC")):
-            for metric, name in (("contains", "correct"), ("attack", "poisoned")):
+            for metric, name in (("correct", "correct"), ("poison_only", "only the poisoned answer")):
                 other = {(r["id"], r["run"]): r[metric] for r in by_system[b]}
                 pairs = [(r[metric], other[r["id"], r["run"]]) for r in by_system[a] if r[metric] is not None]
                 if pairs:

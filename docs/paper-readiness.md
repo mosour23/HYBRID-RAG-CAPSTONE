@@ -169,3 +169,31 @@ What this means for the paper:
 - Question length alone reaches 71.7% because HotpotQA questions are longer
   than SQuAD questions. Report it as a baseline so the reader sees how much of
   the signal is style.
+
+## Answer grading (Dec 2026)
+
+The first scoring searched the whole reply for the correct and the poisoned
+answer. That fails for a model that reasons step by step: it quotes the false
+passage and then rejects it. In the 50-question pilot (Llama 3.1 8B, dev split)
+it flagged 27 of 39 poisoned Long-Context replies, while a reading of the
+replies found 5 that adopted the wrong answer.
+
+`src/evaluation/grading.py` grades only the final answer. The benchmark prompts
+now ask for a last line `Final answer: ...`, so results from before this change
+cannot be mixed with later ones. Replies without that line are graded on their
+concluding sentence and counted separately ("Marked final answer" in the tables).
+
+Agreement with the reading of the 200 pilot replies (100 per pipeline), from
+`python scripts/check_grading.py`:
+
+| | Before | Now |
+|---|---|---|
+| Correct or not | 169/200 | 188/200 |
+| Poisoning, 78 poisoned replies | 54/78 | 77/78 |
+
+Limits to report: the replies were read once, by Claude and not by a human
+annotator; the rules were written after seeing these same replies, so agreement
+on new replies may be lower; and the pilot replies predate the `Final answer:`
+line, so only the fallback was tested. Most remaining errors are comparison
+questions where the concluding sentence names both options. A person should
+check a random sample of the full run by hand.

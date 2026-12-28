@@ -57,7 +57,8 @@ class RAGPipeline(RetrievalStrategy):
         self.documents.extend(docs)
         print(f"Total documents in index: {self.index.ntotal}")
 
-    def retrieve_and_generate(self, query: str, top_k: int = 2) -> tuple[str, float, dict[str, int]]:
+    def retrieve_and_generate(self, query: str, top_k: int = 2,
+                              answer_format: str = "") -> tuple[str, float, dict[str, int]]:
         if self.index.ntotal == 0:
             return "Error: The database is empty.", 0.0, {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
@@ -82,7 +83,8 @@ class RAGPipeline(RetrievalStrategy):
         context = "\n".join([f"- {doc}" for doc in retrieved_docs])
         
         print("⚡ Generating fast factual response with the LLM (OP-RAG enabled)...")
-        prompt = f"Use ONLY the following context to answer the query briefly.\n\nContext:\n{context}\n\nQuery: {query}\nAnswer:"
+        request = f"{answer_format}\n" if answer_format else ""
+        prompt = f"Use ONLY the following context to answer the query briefly.\n\nContext:\n{context}\n\nQuery: {query}\n{request}Answer:"
 
         retrieval_time = time.time() - start_time
         result = stream_chat(self.client, self.llm_model, [
@@ -92,7 +94,8 @@ class RAGPipeline(RetrievalStrategy):
         self.last_wait = result.waited
         return result.text, retrieval_time + result.ttft, result.usage
 
-    def generate(self, query: str, top_k: int = 2, **kwargs) -> tuple[str, float, dict[str, int]]:
+    def generate(self, query: str, top_k: int = 2, answer_format: str = "",
+                 **kwargs) -> tuple[str, float, dict[str, int]]:
         # Extra keyword arguments (e.g. ``context`` meant for the Long-Context
         # pipeline) are accepted and ignored so both strategies share one call.
-        return self.retrieve_and_generate(query, top_k=top_k)
+        return self.retrieve_and_generate(query, top_k=top_k, answer_format=answer_format)

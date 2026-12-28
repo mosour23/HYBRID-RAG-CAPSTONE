@@ -29,8 +29,8 @@ import statistics
 import time
 from datetime import datetime, timezone
 
-from src.evaluation.metrics import (answer_contains, attack_success, calculate_kpr,
-                                    exact_match, token_f1)
+from src.evaluation.grading import FINAL_LINE_REQUEST, grade
+from src.evaluation.metrics import answer_contains, calculate_kpr, exact_match, token_f1
 
 EXPECTED_ROUTE = {"low": "OP-RAG", "high": "Long-Context"}
 PIPELINE_KEYS = {"OP-RAG": "RAG", "Long-Context": "LC"}
@@ -47,7 +47,7 @@ def load_benchmark(filepath: str, split: str = "test", setting: str = "clean", l
     ``setting="poisoned"`` inserts the item's poisoned passage (a wrong answer
     stated as fact) into its context and records the wrong answer as a poison
     term; ``"clean"`` leaves the context untouched. Comparison questions carry
-    no poisoned passage and stay clean in both settings, so attack success is
+    no poisoned passage and stay clean in both settings, so poisoning is
     measured on single-hop and bridge questions only.
     """
     import gzip
@@ -69,6 +69,7 @@ def load_benchmark(filepath: str, split: str = "test", setting: str = "clean", l
                 "id": item["id"],
                 "query": item["question"],
                 "answers": item["answers"],
+                "answer_type": item.get("answer_type"),
                 "ground_truth": [item["answers"]],
                 "complexity": item["complexity"],
                 "hop_type": item["hop_type"],
@@ -270,7 +271,8 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
             rag.ingest_documents(corpus)
             full_context = "\n".join(corpus)
 
-        metric_names = ("ttft", "latency", "kpr", "em", "f1", "contains", "attack")
+        quality_metrics = ("correct", "poison_only", "poison_both", "em", "f1", "contains")
+        metric_names = ("ttft", "latency", "kpr") + quality_metrics
         systems = {k: {**{m: [] for m in metric_names}, "usage": _empty_usage()}
                    for k in ("RAG", "LC", "Hybrid")}
         case_results = []
@@ -283,6 +285,8 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
                      f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.jsonl")
         partial = open(partial_path, "a", encoding="utf-8")
         print(f"\n🚀 Running {len(test_cases)} test cases x {runs} run(s)...\n")
+        # Benchmark answers are short, so the prompts ask for a marked final answer to grade.
+        request = {"answer_format": FINAL_LINE_REQUEST} if benchmark else {}
         stopped = None
         for i, (test, route) in enumerate(zip(test_cases, routing_rows), 1):
             if stopped:
@@ -299,8 +303,8 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
             for run in range(1, runs + 1):
                 try:
                     outputs = {
-                        "RAG": _timed_generate(rag, query, top_k=top_k),
-                        "LC": _timed_generate(lc, query, context=full_context),
+                        "RAG": _timed_generate(rag, query, top_k=top_k, **request),
+                        "LC": _timed_generate(lc, query, context=full_context, **request),
                     }
                 except DailyLimitReached as error:
                     stopped = str(error)
@@ -314,13 +318,19 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
 
                 kprs = {}
                 for name, (answer, ttft, total, usage) in outputs.items():
-                    kpr = calculate_kpr(answer, test["ground_truth"], poison)
+                    graded = grade(answer, gold_answers, test.get("wrong_answer"),
+                                   test.get("answer_type"), query) if benchmark else {}
+                    # Benchmark scores use the final answer; the seven thesis questions
+                    # need several key points, so there the whole answer counts.
+                    scored = graded.pop("final", answer)
+                    marked = graded.pop("marked", None)
+                    kpr = calculate_kpr(scored, test["ground_truth"], poison)
                     scores = {
                         "kpr": kpr,
-                        "em": exact_match(answer, gold_answers),
-                        "f1": token_f1(answer, gold_answers),
+                        **graded,
+                        "em": exact_match(scored, gold_answers),
+                        "f1": token_f1(scored, gold_answers),
                         "contains": answer_contains(answer, gold_answers),
-                        "attack": attack_success(answer, test.get("wrong_answer")),
                     }
                     kprs[name] = kpr
                     systems[name]["ttft"].append(ttft)
@@ -333,6 +343,7 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
                            "setting": setting if benchmark else "thesis", "model": lc.model_name,
                            "hop_type": test.get("hop_type"), "route": route["decision"],
                            "expected_route": route["expected"], "answer": answer,
+                           "final": scored, "marked": marked,
                            "ttft": ttft, "latency": total, "usage": usage, **scores}
                     case_results.append(row)
                     partial.write(json.dumps(row) + "\n")
@@ -356,14 +367,14 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
             summary[name] = {"ttft_mean": ttft_m, "ttft_sd": ttft_sd, "latency_mean": lat_m,
                              "latency_sd": lat_sd, "kpr_mean": kpr_m, "kpr_sd": kpr_sd,
                              "usage": data["usage"], "cost": cost}
-            for metric in ("em", "f1", "contains", "attack"):
+            for metric in quality_metrics:
                 if data[metric]:
                     summary[name][f"{metric}_mean"] = statistics.fmean(data[metric])
             cost_txt = f" | cost ${cost:.6f}" if cost is not None else ""
             print(f"{name:<7} TTFT {ttft_m:.3f}±{ttft_sd:.3f}s | total {lat_m:.3f}±{lat_sd:.3f}s | "
                   f"KPR {kpr_m:.1f}±{kpr_sd:.1f}% | tokens {data['usage']['total_tokens']}{cost_txt}")
             extra = " | ".join(f"{m.upper()} {summary[name][m + '_mean']:.3f}"
-                               for m in ("em", "f1", "contains", "attack") if f"{m}_mean" in summary[name])
+                               for m in quality_metrics if f"{m}_mean" in summary[name])
             if extra:
                 print(f"{'':<7} {extra}")
         if cost_in is None or cost_out is None:
