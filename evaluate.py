@@ -241,7 +241,7 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
 
     analyzer = QueryAnalyzer()
     graded = None
-    if router_name == "graded":
+    if router_name in ("graded", "evidence"):  # "evidence" also records the question-only route
         from src.router.graded_router import GradedFuzzyRouter
         graded = GradedFuzzyRouter(analyzer)
     print(f"Router: {router_name}")
@@ -287,6 +287,10 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
         print(f"\n🚀 Running {len(test_cases)} test cases x {runs} run(s)...\n")
         # Benchmark answers are short, so the prompts ask for a marked final answer to grade.
         request = {"answer_format": FINAL_LINE_REQUEST} if benchmark else {}
+        evidence_router, evidence_routes = None, []
+        if router_name == "evidence":
+            from src.router.evidence_router import EvidenceFuzzyRouter
+            evidence_router = EvidenceFuzzyRouter(analyzer)
         stopped = None
         for i, (test, route) in enumerate(zip(test_cases, routing_rows), 1):
             if stopped:
@@ -297,6 +301,12 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
                 rag.reset()
                 rag.ingest_documents(test["passages"])
                 full_context = "\n".join(test["passages"])
+            if evidence_router is not None:
+                start = time.perf_counter()
+                found = evidence_router.route(query, rag.documents, rag.similarities(query), top_k)
+                route = {**route, **found, "question_route": route["decision"],
+                         "routing_time": time.perf_counter() - start}
+                evidence_routes.append({"id": test.get("id"), **found})
             gold_answers = test.get("answers") or [
                 alt for point in test["ground_truth"]
                 for alt in ([point] if isinstance(point, str) else point)]
@@ -342,7 +352,8 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
                     row = {"case": i, "id": test.get("id"), "run": run, "system": name,
                            "setting": setting if benchmark else "thesis", "model": lc.model_name,
                            "hop_type": test.get("hop_type"), "route": route["decision"],
-                           "expected_route": route["expected"], "answer": answer,
+                           "expected_route": route["expected"],
+                           "question_route": route.get("question_route"), "answer": answer,
                            "final": scored, "marked": marked,
                            "ttft": ttft, "latency": total, "usage": usage, **scores}
                     case_results.append(row)
@@ -386,6 +397,7 @@ def run_evaluation(dataset_path: str, runs: int, top_k: int, routing_only: bool,
         report["stopped"] = stopped
         report["summary"] = summary
         report["cases"] = case_results
+        report["evidence_routes"] = evidence_routes
         # one machine-readable line for CI logs
         print("SUMMARY_JSON " + json.dumps({"router": router_name, "split": split, "setting": setting,
                                             "runs": runs, "top_k": top_k, "n": completed,
@@ -412,12 +424,15 @@ def main():
     parser.add_argument("--split", default="test", choices=["dev", "test", "all"])
     parser.add_argument("--setting", default="clean", choices=["clean", "poisoned"])
     parser.add_argument("--limit", type=int, help="only N benchmark items, keeping the mix of question types")
-    parser.add_argument("--router", default="graded", choices=["graded", "thesis"],
-                        help="graded fuzzy router (paper) or the original thesis router")
+    parser.add_argument("--router", default="graded", choices=["graded", "evidence", "thesis"],
+                        help="graded: from the question alone; evidence: also from the retrieved passages; "
+                             "thesis: the original router")
     parser.add_argument("--sleep", type=float, default=0.0,
                         help="seconds to wait after each query (to stay under API rate limits)")
     parser.add_argument("--shard", help="I/N: run only part I of N, for parallel jobs (benchmark only)")
     args = parser.parse_args()
+    if args.router == "evidence" and (args.routing_only or not args.benchmark):
+        parser.error("--router evidence needs --benchmark and cannot be used with --routing-only")
     run_evaluation(args.dataset, max(1, args.runs), args.top_k, args.routing_only, args.out_dir,
                    benchmark=args.benchmark, split=args.split, setting=args.setting, limit=args.limit,
                    router_name=args.router, sleep=args.sleep, shard=args.shard)

@@ -87,6 +87,7 @@ GROQ_OUTPUT_COST_PER_1M_TOKENS=
 - `src/analyzer/` – query features (semantic density, multi-hop requirement)
 - `src/router/` – thesis router (`fuzzy_controller.py`) and graded router for the paper (`graded_router.py`, tuned values in `graded_params.json`)
 - `src/pipelines/` – OP-RAG and Long-Context strategies and the factory
+- `src/router/evidence_router.py` – fuzzy router that also reads the retrieved passages; design and test plan in `docs/router-v2-plan.md`
 - `src/evaluation/metrics.py` – KPR (key-point recall with poison rejection), exact match, token F1
 - `src/evaluation/grading.py` – grades the final answer on the benchmark: correct, gave only the poisoned answer, or gave both as true (`scripts/check_grading.py` compares it with a reading of 200 answers)
 - `data/benchmark/` – public routing benchmark (CC BY-SA 4.0) and its datasheet

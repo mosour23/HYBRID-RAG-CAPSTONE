@@ -57,6 +57,14 @@ class RAGPipeline(RetrievalStrategy):
         self.documents.extend(docs)
         print(f"Total documents in index: {self.index.ntotal}")
 
+    def similarities(self, query: str) -> np.ndarray:
+        """Cosine similarity of every indexed passage to the query (for the evidence router)."""
+        vector = np.array(self.embedder.encode([query])).astype('float32')
+        distances, indices = self.index.search(vector, len(self.documents))
+        result = np.zeros(len(self.documents))
+        result[indices[0]] = 1 - distances[0] / 2  # the embeddings have length 1
+        return result
+
     def retrieve_and_generate(self, query: str, top_k: int = 2,
                               answer_format: str = "") -> tuple[str, float, dict[str, int]]:
         if self.index.ntotal == 0:
