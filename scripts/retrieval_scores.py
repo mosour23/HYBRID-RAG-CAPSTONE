@@ -3,7 +3,8 @@
 Run: python scripts/retrieval_scores.py --benchmark data/benchmark/benchmark_v1.jsonl.gz
 Writes <benchmark>_retrieval.json: for each question and setting, the cosine
 similarity between the question and every passage, and between the ten passages
-closest to the question. Router design can then run without the embedding model.
+closest to the question. It also saves the
+multi-hop score of the query analyzer. Router design can then run without the embedding model.
 No LLM is called and no answer is read.
 """
 import argparse
@@ -29,9 +30,12 @@ def main():
     texts = sorted({t for group in cases.values() for c in group for t in [c["query"], *c["passages"]]})
     vectors = dict(zip(texts, model.encode(texts, batch_size=128, normalize_embeddings=True)))
 
-    out = {"model": args.model, "scores": {}}
+    from src.analyzer.query_analyzer import QueryAnalyzer
+    analyzer = QueryAnalyzer()
+    out = {"model": args.model, "multihop": {}, "scores": {}}
     for setting, group in cases.items():
         for case in group:
+            out["multihop"][case["id"]] = round(analyzer.calculate_graded_multihop(case["query"]), 4)
             passages = np.array([vectors[p] for p in case["passages"]])
             sims = passages @ vectors[case["query"]]
             top = np.argsort(-sims)[:10]
