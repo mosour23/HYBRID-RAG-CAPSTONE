@@ -1,0 +1,44 @@
+name: Retrieval scores
+
+# Recomputes the saved retriever scores (no LLM, no key) for the router design
+# questions (benchmark v1) when they or the script change on a feature branch, and
+# commits them to that branch.
+on:
+  push:
+    branches-ignore: [ main ]
+    paths:
+      - scripts/retrieval_scores.py
+      - data/benchmark/benchmark_v1.jsonl.gz
+      - .github/workflows/retrieval-scores.yml
+
+permissions:
+  contents: write
+
+jobs:
+  scores:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.ref_name }}
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.10'
+        cache: pip
+    - name: Install dependencies
+      run: |
+        pip install torch --index-url https://download.pytorch.org/whl/cpu
+        pip install -r requirements.txt
+    - name: Compute the scores
+      run: |
+        python scripts/retrieval_scores.py --benchmark data/benchmark/benchmark_v1.jsonl.gz
+    - name: Commit them if they changed
+      run: |
+        git add data/benchmark
+        if ! git diff --cached --quiet; then
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "data: retrieval scores for the benchmark (CI)"
+          git pull --rebase
+          git push
+        fi

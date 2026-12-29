@@ -81,3 +81,13 @@ is shared under CC BY-SA 4.0 as well (the code in this repository stays MIT).
 - Longpre, S., Perisetla, K., Chen, A., Ramesh, N., DuBois, C., & Singh, S. (2021). Entity-based knowledge conflicts in question answering. *Proceedings of EMNLP 2021*, 7052–7063. https://doi.org/10.18653/v1/2021.emnlp-main.565
 - Rajpurkar, P., Zhang, J., Lopyrev, K., & Liang, P. (2016). SQuAD: 100,000+ questions for machine comprehension of text. *Proceedings of EMNLP 2016*, 2383–2392. https://doi.org/10.18653/v1/D16-1264
 - Yang, Z., Qi, P., Zhang, S., Bengio, Y., Cohen, W. W., Salakhutdinov, R., & Manning, C. D. (2018). HotpotQA: A dataset for diverse, explainable multi-hop question answering. *Proceedings of EMNLP 2018*, 2369–2380. https://doi.org/10.18653/v1/D18-1259
+
+## Version 2 (unseen questions)
+
+`benchmark_v2.jsonl.gz` holds 600 further questions (300 single-hop, 150 bridge, 150
+comparison) built by the same script with `--exclude data/benchmark/benchmark_v1.jsonl.gz
+--seed 29`. It shares no question and no gold passage with version 1. All items are in the
+`test` split and are kept for one test of the evidence router (`docs/router-v2-plan.md`).
+Distractor passages may appear in both versions.
+
+`benchmark_v1_retrieval.json` holds the retriever's similarity scores for version 1.
