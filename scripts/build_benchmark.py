@@ -14,6 +14,9 @@ routers such as Adaptive-RAG (Jeong et al., 2024).
 Usage
 -----
     python scripts/build_benchmark.py                 # default: 200 + 200 items
+    # new, unseen questions only:
+    python scripts/build_benchmark.py --exclude data/benchmark/benchmark_v1.jsonl.gz --seed 29 \\
+        --dev-fraction 0 --out data/benchmark/benchmark_v2.jsonl.gz
     python scripts/build_benchmark.py --target-tokens 16000 --out data/benchmark/benchmark_v1_16k.jsonl.gz
 
 Source files are downloaded once
@@ -373,6 +376,18 @@ def _record(item, complexity, is_dev, ctx, poison):
     }
 
 
+def without_seen(items: list[dict], benchmark_paths: list[str]) -> list[dict]:
+    """Drop items whose question or gold passage was already used in another benchmark file."""
+    ids, passages = set(), set()
+    for path in benchmark_paths:
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            for record in map(json.loads, fh):
+                ids.add(record["source_id"])
+                passages.update(record["passages"][i]["text"] for i in record["gold_passage_indices"])
+    return [x for x in items
+            if x["source_id"] not in ids and not any(p["text"] in passages for p in x["gold"])]
+
+
 def build(squad_items, hotpot_items, n_single, n_multi, target_tokens, dev_fraction, seed):
     """Sample items, assemble contexts and poisoned passages.
 
@@ -491,6 +506,8 @@ def main():
                     help="approximate minimum context length per item")
     ap.add_argument("--dev-fraction", type=float, default=0.25)
     ap.add_argument("--seed", type=int, default=13)
+    ap.add_argument("--exclude", nargs="*", default=[],
+                    help="benchmark files whose questions and gold passages must not be reused")
     ap.add_argument("--raw-dir", default="data/raw")
     ap.add_argument("--out", default="data/benchmark/benchmark_v1.jsonl.gz")
     args = ap.parse_args()
@@ -501,6 +518,7 @@ def main():
     squad_paths, hotpot_paths = download("squad", args.raw_dir), download("hotpot", args.raw_dir)
     squad_items = load_squad(squad_paths[0])
     hotpot_items = load_hotpot(read_hotpot_parquet(hotpot_paths))
+    squad_items, hotpot_items = (without_seen(x, args.exclude) for x in (squad_items, hotpot_items))
     print(f"Tagging answer types for {len(squad_items) + len(hotpot_items)} items with spaCy ...")
     label_answer_types(squad_items + hotpot_items, nlp)
     records = build(squad_items, hotpot_items, args.n_single, args.n_multi,
@@ -508,7 +526,7 @@ def main():
     write_jsonl_gz(records, args.out)
     manifest = {
         "output": args.out, "output_sha256": sha256(args.out),
-        "options": {k: v for k, v in vars(args).items() if k not in {"raw_dir", "out"}},
+        "options": {k: v for k, v in vars(args).items() if k not in {"raw_dir", "out"} and v != []},
         "spacy": {"version": spacy.__version__, "model": nlp.meta["name"] + "-" + nlp.meta["version"]},
         "sources": {name: {"url": SOURCES[name], "files": {os.path.basename(p): sha256(p) for p in paths}}
                     for name, paths in (("squad", squad_paths), ("hotpot", hotpot_paths))},
