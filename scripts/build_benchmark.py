@@ -16,7 +16,7 @@ Usage
     python scripts/build_benchmark.py                 # default: 200 + 200 items
     # new, unseen questions only:
     python scripts/build_benchmark.py --exclude data/benchmark/benchmark_v1.jsonl.gz --seed 29 \\
-        --dev-fraction 0 --out data/benchmark/benchmark_v2.jsonl.gz
+        --n-single 300 --n-multi 300 --dev-fraction 0 --out data/benchmark/benchmark_v2.jsonl.gz
     python scripts/build_benchmark.py --target-tokens 16000 --out data/benchmark/benchmark_v1_16k.jsonl.gz
 
 Source files are downloaded once

@@ -29,6 +29,9 @@ jobs:
         pip install pyarrow click "spacy>=3.7.2,<3.8" "numpy<2" \
           https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl
         python scripts/build_benchmark.py
+        # Version 2: 600 questions that share no question or gold passage with version 1.
+        python scripts/build_benchmark.py --exclude data/benchmark/benchmark_v1.jsonl.gz --seed 29 \
+          --n-single 300 --n-multi 300 --dev-fraction 0 --out data/benchmark/benchmark_v2.jsonl.gz
     - name: Commit the benchmark if it changed
       run: |
         git add data/benchmark
@@ -37,6 +40,7 @@ jobs:
         else
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "data: build benchmark_v1 from SQuAD v1.1 and HotpotQA (CI)"
+          git commit -m "data: build benchmark files from SQuAD v1.1 and HotpotQA (CI)"
+          git pull --rebase
           git push
         fi
